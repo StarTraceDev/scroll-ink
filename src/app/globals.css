@@ -1,0 +1,171 @@
+@import 'tailwindcss';
+
+/* ===========================================================================
+   设计 token —— 基础层
+   本层只定义语义化变量与排版尺度，不承载首页视觉细节（水墨、纸纹、动效时间轴
+   在「首页视觉」模块扩展）。所有组件只允许使用语义 token，禁止写死色值。
+   =========================================================================== */
+
+@theme {
+  /* 字体：中文正文走系统栈，不加载 Web Font，避免首屏阻塞；代码单独用等宽栈 */
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
+  --font-serif: 'Songti SC', 'STSong', 'Kaiti SC', Georgia, serif;
+  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* 字号阶梯。正文 1rem / 行高 1.8（≥1.7 的可读性底线），标题逐级收紧行高 */
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.5;
+  --text-meta: 0.8125rem;
+  --text-meta--line-height: 1.6;
+  --text-body: 1rem;
+  --text-body--line-height: 1.8;
+  --text-lead: 1.125rem;
+  --text-lead--line-height: 1.75;
+  --text-h3: 1.25rem;
+  --text-h3--line-height: 1.45;
+  --text-h2: 1.5rem;
+  --text-h2--line-height: 1.35;
+  --text-h1: 2rem;
+  --text-h1--line-height: 1.25;
+  /* 流体标题：移动端不至于挤压，桌面端不至于过大 */
+  --text-display: clamp(2.25rem, 6vw, 3.5rem);
+  --text-display--line-height: 1.12;
+  --text-display--letter-spacing: -0.02em;
+
+  /* 圆角与阴影：纸感偏克制，阴影只做极浅的浮起 */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-card: 12px;
+  --radius-lg: 16px;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.16);
+
+  /* 缓动：动效统一取自这两条曲线，保证全站节奏一致 */
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out-quart: cubic-bezier(0.76, 0, 0.24, 1);
+
+  /* 版心宽度：content 用于正文（约 42rem ≈ 45 个中文字），wide 用于列表与页面框架 */
+  --container-content: 42rem;
+  --container-wide: 72rem;
+}
+
+/*
+ 语义色：用 @theme inline 让工具类直接内联 rgb(var(--x))，
+ 这样 <html class="dark"> 切换变量后所有 bg-canvas / text-ink 立刻跟着变，
+ 不需要在每个组件写 dark: 变体，也避免颜色漏改。
+*/
+@theme inline {
+  --color-canvas: rgb(var(--bg));
+  --color-canvas-subtle: rgb(var(--bg-subtle));
+  --color-ink: rgb(var(--fg));
+  --color-ink-muted: rgb(var(--fg-muted));
+  --color-hairline: rgb(var(--border));
+  --color-accent: rgb(var(--accent));
+  --color-accent-fg: rgb(var(--accent-fg));
+}
+
+/* 亮色：宣纸底色 + 墨色文字 + 朱砂点缀 */
+:root {
+  color-scheme: light;
+  --bg: 250 250 249;
+  --bg-subtle: 244 243 241;
+  --fg: 24 24 27;
+  --fg-muted: 92 92 99;
+  --border: 226 224 220;
+  --accent: 176 58 42;
+  --accent-fg: 255 255 255;
+}
+
+/* 暗色：不是把亮色反相，而是降低对比、保留纸的灰调，避免纯黑刺眼 */
+.dark {
+  color-scheme: dark;
+  --bg: 18 18 20;
+  --bg-subtle: 27 27 30;
+  --fg: 236 235 232;
+  --fg-muted: 160 160 168;
+  --border: 50 50 56;
+  --accent: 214 96 78;
+  --accent-fg: 20 20 22;
+}
+
+@layer base {
+  html {
+    /* 移动端旋转屏幕时不放大字号 */
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: rgb(var(--bg));
+    color: rgb(var(--fg));
+    font-family: var(--font-sans);
+    /* 中文在低分屏的笔画更清晰 */
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 统一焦点环：键盘可达性基线，禁止在组件里 outline: none 而不给替代样式 */
+  :focus-visible {
+    outline: 2px solid rgb(var(--accent));
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background-color: rgb(var(--accent) / 0.18);
+  }
+
+  /* 全局动效兜底：用户声明减少动效时，停掉所有过渡与动画 */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* ===========================================================================
+   主题切换动画
+   常驻过渡会让首屏与滚动都被拖慢，因此只在切换瞬间由脚本打上 data-theme-anim，
+   320ms 后自动移除。支持 View Transitions 的浏览器走圆形扩散，效果更接近「换纸」。
+   =========================================================================== */
+
+html[data-theme-anim] *,
+html[data-theme-anim] *::before,
+html[data-theme-anim] *::after {
+  transition:
+    background-color 300ms var(--ease-out-quint),
+    border-color 300ms var(--ease-out-quint),
+    color 300ms var(--ease-out-quint),
+    fill 300ms var(--ease-out-quint),
+    stroke 300ms var(--ease-out-quint);
+}
+
+/* 圆形扩散换肤：以点击位置为圆心，从 0 扩张到覆盖全屏 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  animation: theme-reveal 480ms var(--ease-out-quint) both;
+}
+
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(0% at var(--theme-origin-x, 50%) var(--theme-origin-y, 50%));
+  }
+  to {
+    clip-path: circle(150% at var(--theme-origin-x, 50%) var(--theme-origin-y, 50%));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-new(root) {
+    animation: none;
+  }
+}
