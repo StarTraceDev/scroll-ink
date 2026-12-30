@@ -167,33 +167,35 @@ export function createTree(
   const rand = mulberry32(seed);
   const { originXRatio = 0.5, ...rest } = opts;
   const options: TreeOptions = {
-    maxTier: 4,
+    maxTier: 5,
     reach: 340,
     maxSegment: 28,
-    branchChance: 0.48,
-    maxTips: 16,
+    branchChance: 0.56,
+    maxTips: 22,
     bloom: true,
     ...rest,
   };
 
   const originX = width * originXRatio;
   const originY = height * 0.9;
-  const trunkW = clamp(width * 0.0087, 8, 12);
+  const trunkW = clamp(width * 0.0088, 8, 12.5);
 
   const rootSeg = newSegment({
     x0: originX,
     y0: originY,
     x1: originX + (rand() - 0.5) * 4,
-    y1: originY - height * 0.085,
+    y1: originY - height * 0.075,
     w0: trunkW,
-    w1: trunkW * 0.96,
+    w1: trunkW * 0.88,
     tier: 0,
     parent: null,
     grow: 0.24,
     speed: 2.2,
     tone: 1,
-    // 主干该长几段取决于画布多高，写死一个数在不同屏幕上不是太短就是太长
-    vitality: clamp(Math.round(height / 105), 6, 11),
+    // 主干该长几段取决于画布多高，写死一个数在不同屏幕上不是太短就是太长。
+    // 但也不能太长：主干一直不分叉，画面上就是一根顶到天的黑柱，
+    // 树味全在有层次的枝上。
+    vitality: clamp(Math.round(height / 165), 4, 7),
   });
 
   return {
@@ -218,7 +220,7 @@ function attach(
   opts: { branch: boolean; vitality: number },
 ): Segment {
   // 同向延伸时笔宽缓慢收细（长干才能保持厚度），分叉时明显降一档
-  const decay = opts.branch ? 0.8 : 0.955;
+  const decay = opts.branch ? 0.87 : 0.972;
   const w0 = Math.max(0.9, parent.w1 * decay);
   const tier = opts.branch ? parent.tier + 1 : parent.tier;
 
@@ -234,7 +236,7 @@ function attach(
     // 越靠末梢写得越快，收笔才有扫出去的轻快感
     speed: 2.3 + tier * 0.5,
     // 层级越深墨越淡，形成由实到虚的过渡
-    tone: clamp(1 - tier * 0.16, 0.44, 1),
+    tone: clamp(1 - tier * 0.12, 0.5, 1),
     vitality: opts.vitality,
   });
 
@@ -246,10 +248,10 @@ function attach(
   tree.tips.push(seg);
 
   // 枝头挂苞：分过叉的末梢才有花，主干上开花是假的
-  if (tree.opts.bloom && tier >= 2 && opts.vitality <= 2 && tree.rand() < 0.38) {
+  if (tree.opts.bloom && tier >= 2 && opts.vitality <= 3 && tree.rand() < 0.5) {
     seg.buds.push({
-      t: 0.72 + tree.rand() * 0.24,
-      size: clamp(5.6 + tree.rand() * 3.2 - tier * 0.4, 3.6, 8.6),
+      t: 0.7 + tree.rand() * 0.26,
+      size: clamp(6.4 + tree.rand() * 3.4 - tier * 0.4, 4.2, 9.4),
       open: 0,
       target: 0,
       angle: angle + (tree.rand() - 0.5) * 1.2,
@@ -352,12 +354,13 @@ export function extendToward(tree: Tree, px: number, py: number, steps = 1): voi
     // 原因：指针总在某一侧时，次近的枝也总是在同一侧，树冠就会全挤向一边，
     // 划得再久也长成一根偏头枝。attach 会把新段推到 tips 末尾，
     // 所以队首天然就是最久没被光顾的那支。
-    const starved = tree.tips[0];
-    if (starved) {
+    const far = (tree.opts.reach * 1.75) ** 2;
+    for (let k = 0; k < 2; k++) {
+      const starved = tree.tips[k];
+      if (!starved) break;
       const dx = px - starved.x1;
       const dy = py - starved.y1;
-      const far = (tree.opts.reach * 1.6) ** 2;
-      if (dx * dx + dy * dy < far && tree.rand() < 0.55) {
+      if (dx * dx + dy * dy < far && tree.rand() < (k === 0 ? 0.72 : 0.4)) {
         growOne(tree, starved, px, py);
       }
     }
@@ -412,42 +415,83 @@ function drawSegment(ctx: CanvasRenderingContext2D, seg: Segment, palette: Palet
   const ink =
     seg.tier === 0 ? palette.ink : seg.tier <= 2 ? palette.inkSoft : palette.inkFaint;
 
-  for (let i = 0; i <= count; i++) {
-    const t = (i / count) * upto;
-    const x = lerp(seg.x0, seg.x1, t);
-    const y = lerp(seg.y0, seg.y1, t);
-    const w = lerp(seg.w0, seg.w1, t);
+  // 法线与偏移方向按段起点定，同一段每次重绘都一致，不会闪
+  const nx = -(seg.y1 - seg.y0) / len;
+  const ny = (seg.x1 - seg.x0) / len;
 
-    // 起笔一顿、收梢一淡，是毛笔最基本的节奏
-    const headIn = t < 0.12 ? 0.7 + (t / 0.12) * 0.3 : 1;
-    const tailOut = t > 0.78 ? 1 - ((t - 0.78) / 0.22) * 0.85 : 1;
-    const tone = seg.tone * headIn * tailOut;
+  // 粗干不能只用一条中心线画。
+  // 单条路径无论怎么改半径，始终是等宽圆管，在纸上就是一根钢管；
+  // 真实树干是几笔墨落下去叠出来的：位置略错开、粗细不同、浓淡不同，
+  // 叠完中心实、边沿散，边缘自然不齐——这才是「树干」而不是「管子」。
+  const passes = seg.tier === 0 ? 4 : seg.tier === 1 ? 2 : 1;
+  const passAlpha = passes === 1 ? 1 : 0.46;
 
-    // 干笔飞白：用位置哈希（不是每次随机的 Math.random），保证重绘时缝隙位置固定
-    if (seg.tier >= 2) {
-      const h = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
-      if (h - Math.floor(h) < 0.18) continue;
+  for (let pass = 0; pass < passes; pass++) {
+    const mid = (passes - 1) / 2;
+    // 偏移与半径都按笔宽缩放，换画布尺寸时比例不变
+    const passOff = passes === 1 ? 0 : (pass - mid) * 0.32;
+    const passW = passes === 1 ? 1 : 0.6 + 0.07 * pass;
+
+    for (let i = 0; i <= count; i++) {
+      const t = (i / count) * upto;
+      const px0 = lerp(seg.x0, seg.x1, t);
+      const py0 = lerp(seg.y0, seg.y1, t);
+
+      // 提按的相位必须用世界坐标，不能用「段内 0~1」。
+      // 用段内相位时每一段都自成一个两头细中间鼓的香肠形，段与段的接缝处收窄；
+      // 主干由几十段拼成，接缝一多，放大看就是一条串珠，非常显眼。
+      const phase = px0 * 0.09 + py0 * 0.13;
+      const belly = 1 + 0.09 * Math.sin(phase * 2.1);
+      const wob = 1 + 0.05 * Math.sin(phase * 2.3 + seg.tier);
+      const baseW = lerp(seg.w0, seg.w1, t) * belly * wob;
+
+      // 干笔的毛刺：边缘不是光滑曲线，逐点给半径一点哈希噪声（位置固定，不是随机）
+      const h2 = Math.sin(px0 * 7.31 + py0 * 3.77) * 43758.5453;
+      const grain = 1 + ((h2 - Math.floor(h2)) - 0.5) * 0.1;
+
+      const w = baseW * passW * grain;
+      const x = px0 + nx * baseW * passOff;
+      const y = py0 + ny * baseW * passOff;
+
+      // 起笔一顿、收梢一淡，是毛笔最基本的节奏。
+      // 但只对「这一支笔的头和尾」生效：每段都顿一下、淡一下，
+      // 段接缝处就会周期性变浅，整根主干看起来像一节节的珠子。
+      const headIn = seg.parent === null && t < 0.1 ? 0.72 + (t / 0.1) * 0.28 : 1;
+      const tailOut =
+        seg.children.length === 0 && t > 0.84 ? 1 - ((t - 0.84) / 0.16) * 0.7 : 1;
+      // 浓淡由这一笔的层级决定（attach 里按 tier 赋给 tone），不按段内位置衰减：
+      // 按段衰减同样会在接缝处明暗跳变
+      const tone = seg.tone * headIn * tailOut * passAlpha;
+
+      // 干笔飞白：用位置哈希（不是每次随机的 Math.random），保证重绘时缝隙位置固定。
+      // 只在笔画够粗时才飞白：细枝本身只有两三个像素宽，跳过采样点就是断线，
+      // 一串断点连起来像虚线珠子，反而不像墨。
+      if (seg.tier >= 2 && w > 3.2) {
+        const h = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+        if (h - Math.floor(h) < 0.18) continue;
+      }
+
+      // 外晕：宽而极淡，模拟墨在纸上的洇开
+      ctx.globalAlpha = 0.024 * tone;
+      ctx.fillStyle = ink;
+      ctx.beginPath();
+      ctx.arc(x, y, w * 1.7, 0, TAU);
+      ctx.fill();
+
+      // 过渡层：软边，避免外晕与墨芯之间出现硬阶
+      ctx.globalAlpha = 0.13 * tone;
+      ctx.beginPath();
+      ctx.arc(x, y, w * 1.32, 0, TAU);
+      ctx.fill();
+
+      // 墨芯
+      ctx.globalAlpha = (0.3 + 0.4 * seg.tone) * tone;
+      ctx.beginPath();
+      ctx.arc(x, y, w, 0, TAU);
+      ctx.fill();
     }
-
-    // 外晕：宽而极淡，模拟墨在纸上的洇开
-    ctx.globalAlpha = 0.024 * tone;
-    ctx.fillStyle = ink;
-    ctx.beginPath();
-    ctx.arc(x, y, w * 1.7, 0, TAU);
-    ctx.fill();
-
-    // 过渡层：软边，避免外晕与墨芯之间出现硬阶
-    ctx.globalAlpha = 0.13 * tone;
-    ctx.beginPath();
-    ctx.arc(x, y, w * 1.32, 0, TAU);
-    ctx.fill();
-
-    // 墨芯
-    ctx.globalAlpha = (0.3 + 0.4 * seg.tone) * tone;
-    ctx.beginPath();
-    ctx.arc(x, y, w, 0, TAU);
-    ctx.fill();
   }
+
   ctx.globalAlpha = 1;
   void DEG;
 }
@@ -489,7 +533,7 @@ function drawBlossom(
     grad.addColorStop(0.42, palette.blossom);
     grad.addColorStop(1, 'rgba(255,255,255,0)');
 
-    ctx.globalAlpha = 0.44 * open;
+    ctx.globalAlpha = 0.37 * open;
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(cx, cy, pr, 0, TAU);

@@ -96,10 +96,10 @@ export default function InkTree({ seed, originRatio = 0.68 }: Props) {
       const compact = w < 860;
       ratioRef.current = compact ? 0.5 : originRatio;
       treeRef.current = createTree(seedRef.current, w, h, {
-        maxTier: 4,
+        maxTier: 5,
         maxSegment: compact ? 22 : 28,
         reach: compact ? 230 : 340,
-        maxTips: compact ? 14 : 16,
+        maxTips: compact ? 16 : 22,
         originXRatio: ratioRef.current,
       });
 
