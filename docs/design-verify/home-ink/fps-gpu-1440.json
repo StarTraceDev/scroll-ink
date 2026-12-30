@@ -1,0 +1,62 @@
+[
+  {
+    "label": "0%",
+    "fps": 60,
+    "stats": {
+      "fps": 60,
+      "drawCalls": 4,
+      "triangles": 36772,
+      "progress": 0
+    }
+  },
+  {
+    "label": "30%",
+    "fps": 60,
+    "stats": {
+      "fps": 60,
+      "drawCalls": 4,
+      "triangles": 36772,
+      "progress": 0.299951
+    }
+  },
+  {
+    "label": "60%",
+    "fps": 60,
+    "stats": {
+      "fps": 60,
+      "drawCalls": 4,
+      "triangles": 36772,
+      "progress": 0.599952
+    }
+  },
+  {
+    "label": "85%",
+    "fps": 60,
+    "stats": {
+      "fps": 60,
+      "drawCalls": 4,
+      "triangles": 36772,
+      "progress": 0.84995
+    }
+  },
+  {
+    "label": "100%",
+    "fps": 60,
+    "stats": {
+      "fps": 60,
+      "drawCalls": 4,
+      "triangles": 36772,
+      "progress": 0.999951
+    }
+  },
+  {
+    "label": "back0%",
+    "fps": 60,
+    "stats": {
+      "fps": 60,
+      "drawCalls": 4,
+      "triangles": 36772,
+      "progress": 0.000049
+    }
+  }
+]

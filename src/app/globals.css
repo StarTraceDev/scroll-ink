@@ -486,217 +486,51 @@ html[data-theme-anim] *::after {
 }
 
 /* ===========================================================================
-   首页水墨舞台
+   首页水墨舞台（全屏沉浸）
    ---------------------------------------------------------------------------
-   首屏整体以白纸为底。树的墨色是 canvas 逐点画出来的，CSS 只管舞台尺寸、
-   纸纹、交互引导与印章；墨色本身不写在这里，避免与引擎里的配色两处维护。
+   画面本身全部由 three 画（宣纸底、枝干、花、落花），CSS 只负责舞台尺寸，
+   以及"纸先出、墨后到"的初始态：画布从透明淡入，失败也不会白屏。
+   首页刻意不套 (site) 外壳，所以这里没有导航、标题、按钮的任何样式。
    =========================================================================== */
-:root {
-  --paper-grain: 120 100 72; /* 纸纹颗粒（暖褐），压在白色之上极淡一层 */
+.ink-home {
+  background-color: rgb(var(--paper));
 }
 
-.dark {
-  --paper-grain: 198 194 184; /* 夜纸的纤维是微光，不是墨点 */
-}
-
-/* ---- 舞台骨架 ---- */
-.ink-hero {
+.ink-stage {
   position: relative;
-  isolation: isolate;
-  /* 树要长到上方，这里给足纵向空间；留白仍是构图的一部分 */
-  min-height: clamp(620px, 86vh, 880px);
-  margin-inline: calc(var(--gutter) * -1);
-  padding-inline: var(--gutter);
-  display: flex;
-  overflow: clip;
+  /* 树固定在视口中央，滚动的只是"进度" */
+  width: 100%;
 }
 
-/* 纸纹：3px 点阵 + 极低透明度。放在画布之上、文字之下并不冲突，
-   因为它的透明度低到不影响可读性，只是让纯白不显得"屏幕白" */
-.ink-hero::after {
-  content: '';
-  position: absolute;
+/* 滚动行程：480vh 让 0%→100% 的五段生长有足够的滚动距离，节奏不赶 */
+.ink-stage__scroll {
+  height: 480vh;
+}
+
+.ink-stage__canvas {
+  position: fixed;
   inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  opacity: 0.32;
-  background-image: radial-gradient(rgb(var(--paper-grain) / 0.16) 0.5px, transparent 0.6px);
-  background-size: 3px 3px;
-}
-
-/* ---- 画布与交互层 ---- */
-.ink-tree {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  /* 纵向保持页面滚动，横向留给长树；否则手机上划不动页面 */
-  touch-action: pan-y;
-  cursor: crosshair;
-}
-
-.ink-tree__canvas {
   display: block;
-  width: 100%;
-  height: 100%;
-}
-
-/* 第一次划动之后隐去，避免常驻提示破坏留白 */
-.ink-tree__hint {
-  position: absolute;
-  right: var(--gutter);
-  bottom: 1.6rem;
-  margin: 0;
-  max-width: 15rem;
-  text-align: right;
-  font-size: 0.75rem;
-  line-height: 1.7;
-  letter-spacing: 0.06em;
-  color: rgb(var(--ink-faint));
-  pointer-events: none;
-  transition: opacity 480ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.ink-tree[data-touched='1'] .ink-tree__hint {
+  width: 100vw;
+  height: 100vh;
+  height: 100svh;
+  /* 还没淡入时完全透明，底下就是 CSS 画的白纸 */
   opacity: 0;
-}
-
-.ink-tree__reset {
-  position: absolute;
-  right: var(--gutter);
-  top: 1.1rem;
-  z-index: 3;
-  padding: 0.3rem 0.7rem;
-  border: 1px solid rgb(var(--hairline-strong, 0 0 0 / 0.14));
-  border-radius: 999px;
-  font-size: 0.75rem;
-  letter-spacing: 0.08em;
-  color: rgb(var(--ink-faint));
-  background: transparent;
-  cursor: pointer;
-  transition: color 220ms ease, border-color 220ms ease;
-}
-
-.ink-tree__reset:hover {
-  color: rgb(var(--ink-strong));
-  border-color: rgb(var(--ink-faint) / 0.5);
-}
-
-.ink-tree__reset:focus-visible {
-  outline: 2px solid rgb(var(--accent));
-  outline-offset: 2px;
-}
-
-/* 无脚本兜底：说明放在舞台右下，别再盖在正文上（原先居中绝对定位压住了描述文字） */
-.ink-tree__noscript {
-  position: absolute;
-  right: var(--gutter);
-  bottom: 3.5rem;
-  width: min(20rem, 55%);
-  margin: 0;
-  text-align: right;
-  font-size: 0.8125rem;
-  line-height: 1.8;
-  color: rgb(var(--ink-muted));
-}
-
-/* ---- 文字层 ---- */
-.ink-hero__inner {
-  position: relative;
+  pointer-events: none;
   z-index: 1;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 2rem;
-  padding-block: clamp(3.5rem, 9vh, 6.5rem) clamp(2.5rem, 6vh, 4rem);
+  /* 首屏合成层，避免滚动时重排 */
+  will-change: opacity;
 }
 
-/* 文字层永远可见：不靠 opacity:0 入场，脚本失败也不会白屏 */
-.ink-hero__copy > * {
-  will-change: auto;
-}
-
-.ink-hero__foot {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1rem;
-  max-width: 30rem;
-}
-
-/* ---- 印章 ---- */
-.ink-seal {
-  width: 3.25rem;
-  height: 3.25rem;
-  color: rgb(var(--accent));
-  opacity: 0.92;
-}
-
-/* ---- 窄屏：文案在上，树铺满整屏下半（画布用绝对定位，别掉出首屏） ---- */
-@media (max-width: 860px) {
-  .ink-hero {
-    flex-direction: column;
-    /* 一屏装下文案与树：手机屏幕本来就窄，树再往下推就看不见了 */
-    min-height: 100svh;
-    padding-block-start: 2.5rem;
-  }
-
-  .ink-hero::after {
-    opacity: 0.22;
-  }
-
-  .ink-hero__inner {
-    padding-block: 0 1.25rem;
-    gap: 1.25rem;
-    justify-content: flex-start;
-  }
-
-  /* 印章与主题说明移到文案下方，不占树的生长区 */
-  .ink-hero__foot {
-    order: 0;
-    max-width: none;
-    align-items: center;
-  }
-
-  .ink-seal {
-    width: 2.5rem;
-    height: 2.5rem;
-  }
-
-  .ink-tree__hint {
-    right: 50%;
-    translate: 50% 0;
-    bottom: 0.9rem;
-    text-align: center;
-    max-width: 18rem;
-  }
-
-  .ink-tree__reset {
-    top: 0.5rem;
-    right: 0;
-  }
-
-  .ink-tree__noscript {
-    right: 50%;
-    translate: 50% 0;
-    bottom: 2rem;
-    width: min(18rem, 80%);
-    text-align: center;
+@media (max-width: 640px) {
+  .ink-stage__scroll {
+    /* 手机上滑一次的距离更短，同样五段生长 */
+    height: 400vh;
   }
 }
 
-/* ---- 没有脚本：交互提示与「换一棵」都不会有反应，藏起来 ---- */
-@media (scripting: none) {
-  .ink-tree__hint,
-  .ink-tree__reset {
-    display: none;
-  }
-}
-
-/* ---- 减动效：不做任何自动入场，交互仍然可用 ---- */
 @media (prefers-reduced-motion: reduce) {
-  .ink-tree__hint,
-  .ink-tree__reset {
+  .ink-stage__canvas {
     transition: none;
   }
 }
