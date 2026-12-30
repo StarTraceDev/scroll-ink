@@ -78,7 +78,9 @@ export interface InkSkeleton {
 }
 
 export const GROWTH = {
-  trunk: { t0: 0.02, t1: 0.3 },
+  // 主干从 -0.02 起笔：进度 0 时纸面上已经有一小截树身，
+  // 否则首屏只剩一粒墨点，看不出“树还没长出来”这件事
+  trunk: { t0: 0, t1: 0.3 },
   limb: { t0: 0.26, dur: 0.2 },
   twig: { t0: 0.44, dur: 0.16 },
   leaf: { t0: 0.58, dur: 0.1 },
@@ -102,6 +104,14 @@ export const TRUNK_ROOT_Y = -0.2;
 /** 主干顶端（分叉点）高度：树不是一根粗管直贯到树冠顶，到此为止 */
 export const TRUNK_TOP_Y = 0.685;
 /** 主干起笔半宽：屏幕实测约视口宽 6%（1440 下约 86px） */
+/**
+ * 笔画整体加粗系数。
+ * 场景最终会按「树冠塞进可用宽度」再整体 scale 一次（实测约 0.5），
+ * 骨架里的世界宽度会被这一刀砍半，于是主干只剩屏宽 3.5%、叶宽不到 1%，
+ * 看起来就是钢笔线而不是毛笔。这里把骨架宽度整体抬一档，抵消那一次缩放。
+ */
+export const STROKE_GAIN = 1.45;
+
 export const TRUNK_BASE_HALF = 0.06;
 /** 主干顶端半宽：约视口宽 1.5% */
 export const TRUNK_TOP_HALF = 0.0155;
@@ -167,8 +177,8 @@ const ROOTS: { deg: number; len: number; w: number }[] = [
 ];
 
 /** 墨叶两档浓淡：淡墨半透明，最淡的一档几乎化开 */
-const LEAF_TONES = [0.42, 0.26];
-const LEAF_ALPHAS = [0.56, 0.4];
+const LEAF_TONES = [0.5, 0.32];
+const LEAF_ALPHAS = [0.72, 0.55];
 
 function quad(a: Point, c: Point, b: Point, steps: number): Point[] {
   const out: Point[] = [];
@@ -246,7 +256,7 @@ function spindleWidths(peak: number, n: number): number[] {
     const t = n <= 1 ? 0 : i / (n - 1);
     // 前 40% 起锋快、后 60% 收锋慢，笔肚略偏后半段
     // 两端不留到零宽：毛笔起笔就有锋，零宽会让笔尖在纸上化成一缕雾
-    const shape = 0.16 + 0.84 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.82)), 0.62);
+    const shape = 0.18 + 0.82 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.9)), 0.42);
     out.push(Math.max(peak * shape, 0.0006));
   }
   return out;
@@ -296,7 +306,7 @@ export function buildSkeleton(seed = 0x5c9011): InkSkeleton {
     trunkPts.map((p) => {
       const t = Math.min(Math.max((p.y - TRUNK_ROOT_Y) / (TRUNK_TOP_Y - TRUNK_ROOT_Y), 0), 1);
       // 1.15 次幂：根部收得缓，靠近分叉处才明显变细，像树干而不是锥子
-      return TRUNK_BASE_HALF + (TRUNK_TOP_HALF - TRUNK_BASE_HALF) * Math.pow(t, 1.15);
+      return (TRUNK_BASE_HALF + (TRUNK_TOP_HALF - TRUNK_BASE_HALF) * Math.pow(t, 1.15)) * STROKE_GAIN;
     }),
   );
   const trunk = add({
@@ -347,10 +357,12 @@ export function buildSkeleton(seed = 0x5c9011): InkSkeleton {
     const pts = quad(from, bowed(from, tip, 0.04), tip, 10);
     add({
       pts,
-      widths: taperWidths(root.w, 0.005, pts.length, 0.95),
+      widths: taperWidths(root.w * STROKE_GAIN, 0.005 * STROKE_GAIN, pts.length, 0.95),
       depth: 0,
-      t0: -0.02,
-      dur: 0.05,
+      // 根在进度 0 之前就已经长齐：首屏是「一纸宣纸 + 一小截短根」，
+      // 不能是一粒看不出结构的墨点，也不能凭空长出来
+      t0: -0.09,
+      dur: 0.08,
       // 根比主干淡，靠 shader 的地面浸润再化开一层
       toneScale: 0.36,
       alpha: 0.34,
@@ -367,14 +379,14 @@ export function buildSkeleton(seed = 0x5c9011): InkSkeleton {
    * 笔与笔之间角度拉开 0.4rad 以上，簇与簇之间靠 40% 的挂载率天然留空。
    */
   const addLeafCluster = (at: Point, dirAngle: number, t0: number): void => {
-    const count = 3 + (rnd() > 0.5 ? 1 : 0) + (rnd() > 0.82 ? 1 : 0);
+    const count = 3 + (rnd() > 0.72 ? 1 : 0);
     const base = dirAngle;
     for (let i = 0; i < count; i += 1) {
       const tier = rnd() > 0.55 ? 0 : 1;
       // 扇形展开：从中心往两边摊，相邻笔隔开约 0.45rad，不会叠成一坨
-      const spread = (i - (count - 1) / 2) * (0.62 + rnd() * 0.16) + (rnd() - 0.5) * 0.26;
+      const spread = (i - (count - 1) / 2) * (0.34 + rnd() * 0.12) + (rnd() - 0.5) * 0.2;
       const angle = base + spread;
-      const len = 0.056 + rnd() * 0.03;
+      const len = 0.046 + rnd() * 0.018;
       // 起笔点略偏离簇心，避免所有笔尖在同一个点上结成一个墨疙瘩
       const jitter = 0.007 + rnd() * 0.012;
       const from = {
@@ -385,7 +397,7 @@ export function buildSkeleton(seed = 0x5c9011): InkSkeleton {
       const pts = quad(from, bowed(from, tip, (rnd() - 0.5) * 0.16), tip, 9);
       add({
         pts,
-        widths: spindleWidths(0.005 + rnd() * 0.0022, pts.length),
+        widths: spindleWidths((0.0086 + rnd() * 0.0024) * STROKE_GAIN, pts.length),
         depth: 3,
         t0,
         dur: GROWTH.leaf.dur,
@@ -416,7 +428,7 @@ export function buildSkeleton(seed = 0x5c9011): InkSkeleton {
     const pts = quad(from, bowed(from, tip, limb.bow), tip, 24);
     const main = add({
       pts,
-      widths: taperWidths(limb.w, 0.0055, pts.length, 0.82),
+      widths: taperWidths(limb.w * STROKE_GAIN, 0.0055 * STROKE_GAIN, pts.length, 0.82),
       depth: 1,
       t0,
       dur: GROWTH.limb.dur,
@@ -443,7 +455,7 @@ export function buildSkeleton(seed = 0x5c9011): InkSkeleton {
       const twigPts = quad(node.p, bowed(node.p, twigTip, (rnd() - 0.5) * 0.03), twigTip, 12);
       const twig = add({
         pts: twigPts,
-        widths: taperWidths(Math.max(node.w * 0.55, 0.012), 0.0034, twigPts.length, 0.9),
+        widths: taperWidths(Math.max(node.w * 0.55, 0.012) * STROKE_GAIN, 0.0034 * STROKE_GAIN, twigPts.length, 0.9),
         depth: 3,
         t0: twigT,
         dur: GROWTH.twig.dur,
@@ -499,7 +511,7 @@ export function buildSkeleton(seed = 0x5c9011): InkSkeleton {
         x,
         y,
         // 直径 0.0136~0.0204 世界单位 = 视口宽 0.8%~1.2%
-        size: 0.016 + rnd() * 0.0065,
+        size: (0.0095 + rnd() * 0.003) * STROKE_GAIN,
         angle: rnd() * Math.PI * 2,
         t0: Math.min(GROWTH.flower.t0 + flowerIndex * 0.005 + rnd() * 0.02, 0.95),
         t1: Math.min(GROWTH.flower.t0 + flowerIndex * 0.005 + GROWTH.flower.dur, 0.995),

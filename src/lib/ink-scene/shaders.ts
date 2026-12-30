@@ -168,69 +168,67 @@ ${NOISE}
 void main() {
   // 生长：沿笔向推进的墨锋，反向滚动就是同一个参数往回走
   float vis = smoothstep(vT - 0.005, vT + 0.005, uProgress);
-  if (vis <= 0.001) discard;
+  if (vis <= 0.0005) discard;
 
-  // x：0 = 笔路中心，1 = 笔画边缘
+  // x：0 = 笔路中心，1 = 笔画边缘（vSide 是 varying，插值后就是横向归一坐标）
   float x = abs(vSide);
+  float t = vAlong;
 
-  // 一笔分两层：里面是可数的实墨（core），外面是渗进纸纤维的淡墨（rim）。
-  // 只有 core 会变成黑胶带；只有 rim 会变成灰雾。两层叠着，笔才有体积又不脏。
-  float edgeWave = fbm(vec2(vAlong * 2.6 + vSeed * 9.0, x * 1.1 + vSeed * 4.3));
-  float xr = x * (1.0 + (edgeWave - 0.5) * 0.16);
+  // 提按：笔压沿长度起伏，笔身才不是一根等宽塑料管
+  float press = 1.0 + (fbm(vec2(t * 3.1 + vSeed * 7.0, vSeed * 2.3)) - 0.5) * 0.14;
 
-  // 边缘的位置本身要被枯笔啃出缺口：让边界的"半径"随沿笔噪声起伏，
-  // 轮廓才会是锯齿状缺墨。只把透明度乘以噪声是"表面排线"，
-  // 边界不动的话，无论怎么挖都还是一根齐边的黑胶带。
-  // 用 vnoise 而不是 fbm：fbm 是平滑起伏，边界只会"晃"，不会"缺"；
-  // vnoise 有明确格点，沿笔向 46 周期落在几十像素宽的笔上就是一颗颗齿。
-  float raggedEdge = vnoise(vec2(vAlong * 46.0 + vSeed * 21.0, vSeed * 1.7));
-  float jag = 1.0 + (raggedEdge - 0.5) * 0.95 * vDry;
-  float core = 1.0 - smoothstep(0.66 * jag, 0.92 * jag, xr);
-  float rim = (1.0 - smoothstep(0.8 * jag, 1.14 * jag, xr)) * 0.34;
-  float body = max(core, rim);
+  // 笔缘被高频格点啃掉缺口：边界半径本身在动，轮廓才是锯齿状缺墨，
+  // 而不是「齐边 + 表面排线」。vnoise 有明确格点，沿笔向 30 周期就是一颗颗齿。
+  float ragged = vnoise(vec2(t * 7.5 + vSeed * 21.0, vSeed * 1.7));
+  float jag = 1.0 + (ragged - 0.5) * (0.2 + 0.42 * vDry);
+  float edge = 0.92 * press * jag;
 
-  // ---- 墨色：块状斑驳 ----
-  // 横向只给 1.6 / 2.4 个格点：纵向 7 / 15 格，横向 2 格，
-  // 拉出来是方块墨斑。横向给到 6 格以上就是一片竖直刀纹。
-  // 起笔焦墨、行笔渐淡、梢头几乎化开：墨分五色的纵向层次全靠这一行
-  float alongTone = mix(1.0, 0.36, pow(vAlong, 0.9));
-  // 墨色只沿笔向变：横向一旦有 1 格以上的变化，条带中心亮、两边深，
-  // 就是一根带高光的管子。横向浓淡交给 alpha（core/rim），这里不参与。
-  float blotA = fbm(vec2(vAlong * 7.0 + vSeed * 13.0, vSeed * 5.1));
-  float blotB = fbm(vec2(vAlong * 15.0 + vSeed * 31.0, vSeed * 17.0));
-  float tone = clamp(vTone * alongTone * (0.5 + 0.72 * blotA + 0.24 * blotB), 0.0, 1.0);
+  // 一笔两层：可数的实墨 + 渗进纸纤维的淡洇
+  float inner = 1.0 - smoothstep(edge * 0.5, edge, x);
+  float rim = (1.0 - smoothstep(edge * 0.86, edge * 1.3, x)) * 0.26;
+  float body = max(inner, rim);
+  // 几何边界之前必须归零，否则条带被三角形硬裁出白描边
+  body *= 1.0 - smoothstep(0.9, 1.0, x);
+
+  // ---- 飞白：沿笔向的丝 ----
+  // 横向只取 1 格（x 几乎不参与），沿笔向 56 格：拉出来的是「丝」，不是排线。
+  // 再用一组低频噪声决定「哪一段起丝」，丝才不会被均匀铺满整笔。
+  float silk = fbm(vec2(x * 1.0, t * 20.0 + vSeed * 13.0));
+  float group = fbm(vec2(t * 5.5 + vSeed * 3.0, vSeed * 9.0));
+  float drySilk = smoothstep(0.5, 0.74, silk) * smoothstep(0.44, 0.68, group) * vDry;
+  float a = body * (1.0 - drySilk * 0.34 * smoothstep(0.12, 0.72, x));
+
+  // 笔腹里少量块状干孔：只在浓墨笔上出现，别把整笔打散
+  float hole = smoothstep(0.8, 0.96, fbm(vec2(t * 5.0 + vSeed * 7.0, x * 1.6 + vSeed * 2.0)));
+  a *= 1.0 - hole * vDry * 0.12 * smoothstep(0.2, 0.6, x);
+
+  // ---- 墨色：只沿笔向变 ----
+  // 横向一旦有 1 格以上的变化，条带就中心亮两边深，成一根带高光的管子。
+  float alongTone = mix(1.0, 0.4, pow(t, 0.85));
+  float blotA = fbm(vec2(t * 5.4 + vSeed * 13.0, vSeed * 5.1));
+  float blotB = fbm(vec2(t * 13.0 + vSeed * 31.0, vSeed * 17.0));
+  float tone = clamp(vTone * alongTone * (0.72 + 0.42 * blotA + 0.16 * blotB), 0.0, 1.0);
   // 起笔端不能一上来就焦墨：压在主干上会是一块横向深补丁
-  tone *= mix(0.68, 1.0, smoothstep(0.0, 0.1, vAlong));
+  tone *= mix(0.7, 1.0, smoothstep(0.0, 0.08, t));
 
-  // ---- 飞白：笔缘缺墨成锯齿 ----
-  // 从 xr 0.42 就开始啃边缘，越靠外啃得越凶；笔腹只留少量块状干孔。
-  float ragged = fbm(vec2(vAlong * 30.0 + vSeed * 21.0, vSeed * 3.7));
-  float edgeCut = smoothstep(0.5, 0.95, xr) * smoothstep(0.45, 0.7, ragged) * vDry;
-  float hole = smoothstep(0.7, 0.92, fbm(vec2(vAlong * 9.0 + vSeed * 7.0, xr * 1.7 + vSeed * 2.0)));
-  float a = body * (1.0 - edgeCut * 0.9) * (1.0 - hole * vDry * 0.4);
+  // 淡墨 = 墨少 = 纸透上来：颜色不靠变浅，靠透明度降下去
+  a *= mix(0.58, 1.0, pow(tone, 0.75));
 
-  // 墨粒：横向 2 格以内，只做块状不匀，不做细密排线
-  float gran = vnoise(vec2(vAlong * 13.0, xr * 1.8) + vSeed * 7.31);
-  a *= 0.93 + 0.1 * gran;
+  // 外洇那圈淡墨再压一档，边缘才是「渗开」而不是「切齐」
+  a *= mix(0.68, 1.0, inner);
 
-  // 外洇那圈淡墨：不透明度压到四成，边缘才是"渗开"而不是"切齐"
-  a *= mix(0.42, 1.0, core);
+  // 起笔淡入：主枝从主干里长出来时，硬平头会是一块深补丁
+  a *= mix(0.68, 1.0, smoothstep(0.0, 0.025, t));
 
-  // 梢头淡墨：光把颜色调深灰不管用，纸上的"淡"是墨量少——得让透明度降下去
-  a *= mix(1.0, 0.86, pow(vAlong, 1.2));
-
-  // 起笔淡入：主枝从主干里长出来时，硬平头压在主干上会是一块深色补丁
-  a *= mix(0.72, 1.0, smoothstep(0.0, 0.02, vAlong));
-
-  // 叶：一笔就是一撇，边缘收到 0.88 才开始淡，不许再糊成霉斑
+  // 叶：一笔一撇，两端出锋，边缘不许再糊成霉斑
   if (vLeaf > 0.5) {
-    a *= smoothstep(0.0, 0.06, vAlong) * (1.0 - smoothstep(0.9, 1.0, vAlong));
-    a *= mix(0.55, 1.0, core);
+    a *= smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.8, 1.0, t));
+    a = max(a, 0.0);
   }
 
-  if (a <= 0.003) discard;
+  if (a <= 0.004) discard;
 
-  vec3 ink = mix(uInkLight, uInkDeep, tone);
+  vec3 ink = mix(uInkLight, uInkDeep, pow(tone, 1.45));
   gl_FragColor = vec4(ink, clamp(a * vAlpha * vis, 0.0, 1.0));
 }
 `;
@@ -337,15 +335,15 @@ void main() {
   float r = length(vUv);
   float ang = atan(vUv.y, vUv.x);
 
-  // 五瓣：圆钝的花瓣，瓣与瓣之间只是浅凹（深凹就变成星星了）
+  // 五瓣：圆钝的花瓣，瓣与瓣之间只留一个浅凹（凹深了就是一颗星星）
   float lobe = cos(ang * 5.0 + vSeed * 6.2832);
-  float petal = mix(0.72, 1.0, smoothstep(-0.6, 0.9, lobe));
+  float petal = 0.86 + 0.14 * smoothstep(-1.0, 1.0, lobe);
   // 每瓣大小不一（写意不匀）
   float vary = 0.88 + 0.2 * fbm(vec2(cos(ang) * 2.2, sin(ang) * 2.2) + vSeed * 12.0);
   float rad = petal * vary;
 
   // 花瓣本体：中心偏实、边缘渐淡（写意的淡胭脂）——实心区放宽，花朵才立得住
-  float body = 1.0 - smoothstep(rad * 0.34, rad * 1.02, r);
+  float body = 1.0 - smoothstep(rad * 0.18, rad * 1.05, r);
   // 水渍：瓣外一层极淡的洇开（花小，洇开要更克制）
   float stain = (1.0 - smoothstep(rad * 0.98, rad * 1.22, r)) * 0.1;
 
@@ -358,7 +356,7 @@ void main() {
   float core = 1.0 - smoothstep(0.015, 0.062, r);
   col = mix(col, uInkDeep, core * 0.92);
 
-  gl_FragColor = vec4(col, a * 0.86);
+  gl_FragColor = vec4(col, a);
 }
 `;
 

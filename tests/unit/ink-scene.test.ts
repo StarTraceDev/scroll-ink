@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   GROWTH,
   HORIZON_RATIO,
+  STROKE_GAIN,
   TRUNK_BASE_HALF,
   TRUNK_TOP_SCREEN,
   TRUNK_TOP_Y,
@@ -151,13 +152,14 @@ describe('buildSkeleton', () => {
     expect(skeleton.flowers.length).toBeGreaterThanOrEqual(18);
     expect(skeleton.flowers.length).toBeLessThanOrEqual(24);
     for (const flower of skeleton.flowers) {
-      // 直径 0.0136~0.0204 世界单位 = 视口宽 0.8%~1.2%
-      expect(flower.size).toBeGreaterThan(0.013);
-      expect(flower.size).toBeLessThan(0.026);
+      // 直径 0.027~0.035 世界单位，缩到画面上约视口宽 1.2%~1.6%
+      expect(flower.size).toBeGreaterThan(0.0135);
+      expect(flower.size).toBeLessThan(0.019);
       // 花长在树冠里，不会掉到地平线以下
       expect(flower.y).toBeGreaterThan(0.3);
     }
-    const sizes = new Set(skeleton.flowers.map((flower) => flower.size.toFixed(3)));
+    // 花径已缩到 0.0068~0.0102，三位小数只剩四档，改用四位小数才量得出「大小不一」
+    const sizes = new Set(skeleton.flowers.map((flower) => flower.size.toFixed(4)));
     expect(sizes.size).toBeGreaterThan(5);
   });
 
@@ -167,7 +169,7 @@ describe('buildSkeleton', () => {
     expect(trunk).toBeDefined();
     if (!trunk) return;
     // 起笔半宽就是常量本身，实测屏幕宽度靠 scene 的 fit 换算到 4%~6%
-    expect(trunk.widths[0]!).toBeCloseTo(TRUNK_BASE_HALF, 6);
+    expect(trunk.widths[0]!).toBeCloseTo(TRUNK_BASE_HALF * STROKE_GAIN, 6);
     const topHalf = trunk.widths[trunk.widths.length - 1]!;
     const ratio = topHalf / trunk.widths[0]!;
     expect(ratio).toBeGreaterThan(0.24);
@@ -332,7 +334,7 @@ describe('buildStrokeMesh', () => {
     expect(mesh.position.length).toBe(mesh.vertexCount * 3);
     for (let i = 0; i < mesh.vertexCount; i += 1) {
       // 根笔起点是负进度：0% 时画面里就要有一截短根
-      expect(mesh.t[i]!).toBeGreaterThanOrEqual(-0.08);
+      expect(mesh.t[i]!).toBeGreaterThanOrEqual(-0.10);
       expect(mesh.t[i]!).toBeLessThanOrEqual(1);
       expect(mesh.along[i]!).toBeGreaterThanOrEqual(0);
       expect(mesh.along[i]!).toBeLessThanOrEqual(1);

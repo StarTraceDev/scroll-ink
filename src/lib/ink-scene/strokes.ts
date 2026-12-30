@@ -41,6 +41,10 @@ export const MAX_STROKE_VERTICES = 24000;
 /** 曲率半径的留量：半宽最多用到局部曲率半径的这个比例 */
 const CURVATURE_FILL = 0.72;
 
+/** 几何比笔宽多留一点：软边、外洇、笔缘缺口都要落在三角形内部，
+ * 否则会在几何边界处被硬裁，看着就是一圈白描边（像贴纸）。 */
+export const STROKE_BLEED = 1.18;
+
 function cleanPoints(branch: InkBranch): { pts: { x: number; y: number }[]; widths: number[] } {
   const pts: { x: number; y: number }[] = [];
   const widths: number[] = [];
@@ -113,7 +117,7 @@ export function buildStrokeMesh(skeleton: InkSkeleton): InkStrokeMesh {
       const limit = dTheta > 1e-5 && Number.isFinite(seg) ? (seg / dTheta) * CURVATURE_FILL : Number.POSITIVE_INFINITY;
 
       // 骨架里的 widths 就是半宽，直接用
-      const half = Math.min(widths[i]!, limit);
+      const half = Math.min(widths[i]!, limit) * STROKE_BLEED;
       const nx = -ty;
       const ny = tx;
       const p = pts[i]!;
