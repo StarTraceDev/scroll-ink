@@ -32,7 +32,30 @@ export const AUDIT_ACTIONS = {
   tokenRevoked: 'auth.token.revoke',
 } as const;
 
-export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
+/**
+ * 内容侧审计事件（文章、分类、标签）。
+ *
+ * 状态流转统一记成 `post.status`，把 from / to 放进 payload：
+ * 枚举值稳定（便于统计与筛选），同时保留「从什么状态到什么状态」的事实，
+ * 比给每条边各起一个事件名更容易维护。
+ */
+export const CONTENT_AUDIT_ACTIONS = {
+  postCreate: 'post.create',
+  postUpdate: 'post.update',
+  postStatus: 'post.status',
+  postDelete: 'post.delete',
+  revisionRestore: 'post.revision.restore',
+  categoryCreate: 'category.create',
+  categoryUpdate: 'category.update',
+  categoryDelete: 'category.delete',
+  tagCreate: 'tag.create',
+  tagUpdate: 'tag.update',
+  tagDelete: 'tag.delete',
+} as const;
+
+export type AuditAction =
+  | (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS]
+  | (typeof CONTENT_AUDIT_ACTIONS)[keyof typeof CONTENT_AUDIT_ACTIONS];
 
 /** 键名命中即脱敏。宁可多盖一点，也不要有敏感值漏进日志表 */
 const SENSITIVE_KEY_PATTERN = /pass|pwd|token|secret|auth|cookie|csrf|credential|email|mail|ip/i;

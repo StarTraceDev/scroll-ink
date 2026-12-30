@@ -16,6 +16,7 @@ export const ERROR_CODES = [
   'RATE_LIMITED',
   'TOKEN_REUSED',
   'ACCOUNT_DISABLED',
+  'INVALID_TRANSITION',
   'INTERNAL_ERROR',
 ] as const;
 
@@ -33,6 +34,8 @@ export const ERROR_STATUS: Record<ErrorCode, number> = {
   // 令牌复用是「会话已被判定不安全」，对外仍是 401：前端只需清cookie跳登录
   TOKEN_REUSED: 401,
   ACCOUNT_DISABLED: 403,
+  // 状态机非法流转：请求本身合法，只是「当前状态不允许这么做」，按冲突处理
+  INVALID_TRANSITION: 409,
   INTERNAL_ERROR: 500,
 };
 
@@ -47,6 +50,7 @@ export const ERROR_DEFAULT_MESSAGE: Record<ErrorCode, string> = {
   RATE_LIMITED: '操作过于频繁',
   TOKEN_REUSED: '登录状态异常，请重新登录',
   ACCOUNT_DISABLED: '账号已停用',
+  INVALID_TRANSITION: '当前状态不允许该操作',
   INTERNAL_ERROR: '服务器开小差了',
 };
 
@@ -89,6 +93,8 @@ export const Errors = {
     new ApiError('RATE_LIMITED', { message, details }),
   tokenReused: (message?: string) => new ApiError('TOKEN_REUSED', { message }),
   accountDisabled: (message?: string) => new ApiError('ACCOUNT_DISABLED', { message }),
+  invalidTransition: (message?: string, details?: unknown) =>
+    new ApiError('INVALID_TRANSITION', { message, details }),
   internal: (message?: string) => new ApiError('INTERNAL_ERROR', { message }),
 };
 

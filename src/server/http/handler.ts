@@ -15,7 +15,14 @@ import { failurePayload, toResponse } from './response';
 
 export type RouteContext = { requestId: string };
 
-export type RouteHandler = (request: Request, context: RouteContext) => Promise<Response>;
+/**
+ * 动态路由的额外上下文：Next 15 传入的是 { params: Promise<{ id: string }> }。
+ * 用泛型透传，避免为每个动态路由另写一套包装。
+ */
+export type RouteHandler<TExtra = Record<string, never>> = (
+  request: Request,
+  context: RouteContext & TExtra,
+) => Promise<Response>;
 
 /** 请求标识的请求头名称，与网关/代理的约定保持一致 */
 const REQUEST_ID_HEADER = 'x-request-id';
@@ -26,17 +33,19 @@ function resolveRequestId(request: Request): string {
   return incoming && incoming.length > 0 ? incoming : crypto.randomUUID();
 }
 
-export function withRoute(
+export function withRoute<TExtra = Record<string, never>>(
   route: string,
-  handler: RouteHandler,
-): (request: Request) => Promise<Response> {
-  return async (request: Request): Promise<Response> => {
+  handler: RouteHandler<TExtra>,
+): (request: Request, extra?: TExtra) => Promise<Response> {
+  return async (request: Request, extra?: TExtra): Promise<Response> => {
     const requestId = resolveRequestId(request);
     const log = createLogger({ requestId, route });
     const startedAt = Date.now();
 
     try {
-      const response = await handler(request, { requestId });
+      // extra 在非动态路由下是 undefined，Object.assign 不会把它当成错误
+      const context = Object.assign({ requestId }, extra as object | undefined) as RouteContext & TExtra;
+      const response = await handler(request, context);
       response.headers.set(REQUEST_ID_HEADER, requestId);
       log.info('请求完成', {
         method: request.method,
