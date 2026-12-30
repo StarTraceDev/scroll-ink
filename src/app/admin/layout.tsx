@@ -32,10 +32,10 @@ type NavItem = {
 
 const NAV_ITEMS: NavItem[] = [
   { href: '/admin', label: '概览' },
-  { href: '/admin/posts', label: '文章', pending: true },
+  { href: '/admin/posts', label: '文章' },
   { href: '/admin/categories', label: '分类', pending: true },
   { href: '/admin/comments', label: '评论', pending: true },
-  { href: '/admin/media', label: '媒体', pending: true },
+  { href: '/admin/media', label: '媒体' },
   { href: '/admin/users', label: '用户', adminOnly: true, pending: true },
   { href: '/admin/settings', label: '设置', adminOnly: true, pending: true },
 ];
