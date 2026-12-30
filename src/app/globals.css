@@ -1,150 +1,395 @@
 @import 'tailwindcss';
 
 /* ===========================================================================
-   设计 token —— 基础层
-   本层只定义语义化变量与排版尺度，不承载首页视觉细节（水墨、纸纹、动效时间轴
-   在「首页视觉」模块扩展）。所有组件只允许使用语义 token，禁止写死色值。
+   设计语言 · Token 层
+   ---------------------------------------------------------------------------
+   分层约定：
+   1. 原始层（:root / .dark 里的三通道 RGB）—— 只存色值，不直接被组件引用；
+   2. 语义层（@theme inline 的 --color-*）—— 组件唯一允许使用的入口，
+      例如 bg-canvas / text-ink-muted / border-hairline；
+   3. 尺度层（字号、间距、圆角、阴影、动效）—— 组件用类名或 var() 取用。
+   这样做的原因：换肤只改原始层，组件零改动；也避免出现 text-[#9E2B25] 这类写死色值。
    =========================================================================== */
 
 @theme {
-  /* 字体：中文正文走系统栈，不加载 Web Font，避免首屏阻塞；代码单独用等宽栈 */
+  /* 字体：中文正文走系统栈，不加载 Web Font（省 5MB+ 首屏带宽）。
+     标题用衬线、正文用无衬线，形成「题跋 vs 正文」的对比；代码单独一档等宽。 */
   --font-sans:
     -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
-    'Microsoft YaHei', sans-serif;
-  --font-serif: 'Songti SC', 'STSong', 'Kaiti SC', Georgia, serif;
-  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+    'Microsoft YaHei', 'Source Han Sans SC', 'Noto Sans CJK SC', sans-serif;
+  --font-serif:
+    'Songti SC', 'STSong', 'Source Han Serif SC', 'Noto Serif CJK SC', SimSun, Georgia,
+    'Times New Roman', serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 
-  /* 字号阶梯。正文 1rem / 行高 1.8（≥1.7 的可读性底线），标题逐级收紧行高 */
-  --text-caption: 0.75rem;
-  --text-caption--line-height: 1.5;
-  --text-meta: 0.8125rem;
-  --text-meta--line-height: 1.6;
+  /* 字号阶梯：全部流体化（clamp），小屏不挤压、大屏不失控。
+     中文行高比西文更需要空间：正文 1.8，说明文字 1.65，标题逐级收紧到 1.05；
+     中文标题不做负字距（会把字挤在一起），给 0.01em 更透气。 */
+  --text-display: clamp(2.5rem, 1.85rem + 3.4vw, 4.25rem);
+  --text-display--line-height: 1.05;
+  --text-display--letter-spacing: -0.01em;
+  --text-h1: clamp(1.875rem, 1.5rem + 1.9vw, 2.75rem);
+  --text-h1--line-height: 1.2;
+  --text-h1--letter-spacing: 0.01em;
+  --text-h2: clamp(1.5rem, 1.32rem + 0.9vw, 1.875rem);
+  --text-h2--line-height: 1.3;
+  --text-h2--letter-spacing: 0.01em;
+  --text-h3: clamp(1.25rem, 1.18rem + 0.35vw, 1.375rem);
+  --text-h3--line-height: 1.4;
+  --text-h3--letter-spacing: 0.01em;
+  --text-h4: 1.0625rem;
+  --text-h4--line-height: 1.5;
+  --text-h4--letter-spacing: 0.02em;
+  --text-lead: clamp(1.0625rem, 1rem + 0.28vw, 1.1875rem);
+  --text-lead--line-height: 1.75;
   --text-body: 1rem;
   --text-body--line-height: 1.8;
-  --text-lead: 1.125rem;
-  --text-lead--line-height: 1.75;
-  --text-h3: 1.25rem;
-  --text-h3--line-height: 1.45;
-  --text-h2: 1.5rem;
-  --text-h2--line-height: 1.35;
-  --text-h1: 2rem;
-  --text-h1--line-height: 1.25;
-  /* 流体标题：移动端不至于挤压，桌面端不至于过大 */
-  --text-display: clamp(2.25rem, 6vw, 3.5rem);
-  --text-display--line-height: 1.12;
-  --text-display--letter-spacing: -0.02em;
+  --text-meta: 0.875rem;
+  --text-meta--line-height: 1.65;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.5;
 
-  /* 圆角与阴影：纸感偏克制，阴影只做极浅的浮起 */
-  --radius-sm: 4px;
+  /* 间距标尺：基数沿用 Tailwind 的 0.25rem（4px），此处只定义三个语义间距，
+     让「页边距 / 章节间距 / 元素间距」在整站保持同一节奏。 */
+  --gutter: clamp(1rem, 0.55rem + 1.9vw, 2rem);
+  --section-gap: clamp(3rem, 1.6rem + 5.2vw, 5.5rem);
+  --stack-gap: 1rem;
+
+  /* 圆角：纸感页面不宜大圆角，卡片 12px 封顶；pill 只给标签与开关 */
+  --radius-xs: 3px;
+  --radius-sm: 5px;
   --radius-md: 8px;
   --radius-card: 12px;
   --radius-lg: 16px;
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.16);
+  --radius-pill: 999px;
 
-  /* 缓动：动效统一取自这两条曲线，保证全站节奏一致 */
-  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-in-out-quart: cubic-bezier(0.76, 0, 0.24, 1);
-
-  /* 版心宽度：content 用于正文（约 42rem ≈ 45 个中文字），wide 用于列表与页面框架 */
+  /* 版心宽度：content 给正文（42rem ≈ 每行 42 个中文字），wide 给页面框架 */
   --container-content: 42rem;
   --container-wide: 72rem;
+
+  /* 动效：全站只用这三条曲线 + 四档时长，节奏统一靠这个约束保证 */
+  --duration-instant: 120ms;
+  --duration-fast: 180ms;
+  --duration-base: 260ms;
+  --duration-theme: 440ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out-quart: cubic-bezier(0.76, 0, 0.24, 1);
 }
 
 /*
- 语义色：用 @theme inline 让工具类直接内联 rgb(var(--x))，
- 这样 <html class="dark"> 切换变量后所有 bg-canvas / text-ink 立刻跟着变，
- 不需要在每个组件写 dark: 变体，也避免颜色漏改。
+   语义色映射。
+   用 @theme inline 让工具类内联展开成 rgb(var(--x))，<html class="dark"> 切换变量后
+   所有 bg-canvas / text-ink 立即跟着变，组件里不需要写任何 dark: 变体。
+   透明度修饰（bg-canvas/80）在 Tailwind 4 下会走 color-mix，同样能正确取到当前主题。
 */
 @theme inline {
-  --color-canvas: rgb(var(--bg));
-  --color-canvas-subtle: rgb(var(--bg-subtle));
-  --color-ink: rgb(var(--fg));
-  --color-ink-muted: rgb(var(--fg-muted));
-  --color-hairline: rgb(var(--border));
+  /* 表面：canvas 页面底、raised 卡片与浮层、sunken 代码块与输入框 */
+  --color-canvas: rgb(var(--paper));
+  --color-raised: rgb(var(--paper-raised));
+  --color-sunken: rgb(var(--paper-sunken));
+
+  /* 文字：strong 标题、ink 正文、muted 次要信息、faint 装饰与分隔、inverse 强调色底上的字 */
+  --color-ink-strong: rgb(var(--ink-strong));
+  --color-ink: rgb(var(--ink));
+  --color-ink-muted: rgb(var(--ink-muted));
+  --color-ink-faint: rgb(var(--ink-faint));
+  --color-ink-inverse: rgb(var(--ink-inverse));
+
+  /* 描边：hairline 常规分隔、hairline-strong 需要强调的边界（输入框、当前项） */
+  --color-hairline: rgb(var(--hairline));
+  --color-hairline-strong: rgb(var(--hairline-strong));
+
+  /* 语义强调：accent 朱砂（链接、选中、焦点环）、danger 错误、success 成功 */
   --color-accent: rgb(var(--accent));
+  --color-accent-hover: rgb(var(--accent-hover));
   --color-accent-fg: rgb(var(--accent-fg));
+  --color-danger: rgb(var(--danger));
+  --color-success: rgb(var(--success));
+
+  /* 阴影需要随主题变（暗色下阴影几乎不可见，改用更弱的值 + 内描边） */
+  --shadow-card: var(--elevation-card);
+  --shadow-pop: var(--elevation-pop);
 }
 
-/* 亮色：宣纸底色 + 墨色文字 + 朱砂点缀 */
+/* ---------------------------------------------------------------------------
+   亮色：宣纸
+   底色取自 12 文档的 --paper #F5F0E6（暖白，不是 #FFF），文字用墨色而非纯黑。
+   各档中性色的用途见每行注释，对比度实测值写在括号里（对 paper 底色）。
+   --------------------------------------------------------------------------- */
 :root {
   color-scheme: light;
-  --bg: 250 250 249;
-  --bg-subtle: 244 243 241;
-  --fg: 24 24 27;
-  --fg-muted: 92 92 99;
-  --border: 226 224 220;
-  --accent: 176 58 42;
-  --accent-fg: 255 255 255;
+
+  --paper: 245 240 230; /* #F5F0E6 页面底 */
+  --paper-raised: 251 248 242; /* #FBF8F2 卡片 / 浮层 / 弹层 */
+  --paper-sunken: 232 224 207; /* #E8E0CF 代码块 / 输入框 / 次级填充 */
+
+  --ink-strong: 20 19 16; /* #141310 标题（16.4:1） */
+  --ink: 43 39 35; /* #2B2723 正文（13.1:1） */
+  --ink-muted: 95 89 79; /* #5F594F 次要信息 / 摘要 / 说明（6.1:1） */
+  --ink-faint: 133 126 113; /* #857E71 仅装饰：分隔符、序号、禁用态（3.5:1，不用于正文） */
+  --ink-inverse: 251 248 242; /* #FBF8F2 强调色底上的文字（7.4:1） */
+
+  --hairline: 206 195 175; /* #CEC3AF 常规分隔线 */
+  --hairline-strong: 185 173 150; /* #B9AD96 输入框、当前项、需要强调的边界 */
+
+  --accent: 158 43 37; /* #9E2B25 朱砂（6.5:1，可作正文链接色） */
+  --accent-hover: 132 33 28; /* #84211C 悬停加深 */
+  --accent-fg: 251 248 242; /* #FBF8F2 朱砂底上的字 */
+  --danger: 179 38 30; /* #B3261E 错误（5.8:1） */
+  --success: 63 107 69; /* #3F6B45 成功（5.4:1） */
+
+  /* 阴影：亮色下靠极浅投影做浮起，避免重阴影破坏纸感 */
+  --elevation-card: 0 1px 2px rgb(20 19 16 / 0.05), 0 10px 24px -16px rgb(20 19 16 / 0.28);
+  --elevation-pop: 0 2px 6px rgb(20 19 16 / 0.08), 0 18px 40px -20px rgb(20 19 16 / 0.34);
 }
 
-/* 暗色：不是把亮色反相，而是降低对比、保留纸的灰调，避免纯黑刺眼 */
+/* ---------------------------------------------------------------------------
+   暗色：夜墨
+   不是亮色反相。三处关键调整：
+   1. 底色抬到 #161513 而不是纯黑——纯黑上任何灰字都会「浮」起来刺眼；
+   2. 文字降到 #DED8CC 而不是纯白——纯白长读会眩光，同时保留暖调与纸色呼应；
+   3. 朱砂提亮到 #E07A62，暗底上才有足够亮度（6.2:1），否则会糊成一块暗红。
+   --------------------------------------------------------------------------- */
 .dark {
   color-scheme: dark;
-  --bg: 18 18 20;
-  --bg-subtle: 27 27 30;
-  --fg: 236 235 232;
-  --fg-muted: 160 160 168;
-  --border: 50 50 56;
-  --accent: 214 96 78;
-  --accent-fg: 20 20 22;
+
+  --paper: 22 21 19; /* #161513 页面底 */
+  --paper-raised: 32 30 27; /* #201E1B 卡片 / 浮层 */
+  --paper-sunken: 15 14 13; /* #0F0E0D 代码块 / 输入框 */
+
+  --ink-strong: 243 239 231; /* #F3EFE7 标题（15.9:1） */
+  --ink: 222 216 204; /* #DED8CC 正文（12.9:1） */
+  --ink-muted: 166 159 147; /* #A69F93 次要信息（7.0:1） */
+  --ink-faint: 123 116 104; /* #7B7468 仅装饰（3.9:1） */
+  --ink-inverse: 22 21 19; /* #161513 亮朱砂底上的字 */
+
+  --hairline: 58 54 47; /* #3A362F */
+  --hairline-strong: 87 81 71; /* #575147 */
+
+  --accent: 224 122 98; /* #E07A62（6.2:1） */
+  --accent-hover: 238 146 124; /* #EE927C */
+  --accent-fg: 22 21 19;
+  --danger: 240 133 115; /* #F08573（7.2:1） */
+  --success: 139 181 143; /* #8BB58F（7.9:1） */
+
+  /* 暗色下投影会被底色吃掉，改为「更弱投影 + 顶部细高光」，靠边界而不是阴影分层 */
+  --elevation-card: 0 1px 0 rgb(255 255 255 / 0.03), 0 12px 28px -18px rgb(0 0 0 / 0.7);
+  --elevation-pop: 0 1px 0 rgb(255 255 255 / 0.05), 0 22px 48px -22px rgb(0 0 0 / 0.8);
 }
 
 @layer base {
   html {
-    /* 移动端旋转屏幕时不放大字号 */
+    /* 移动端横竖屏切换时禁止自动放大字号 */
     -webkit-text-size-adjust: 100%;
+    /* 锚点跳转与「跳到正文」都要顺滑；减动效时由下面的媒体查询改回 auto */
     scroll-behavior: smooth;
+    /* 粘性页头高度补偿，避免锚点内容被盖住 */
+    scroll-padding-top: 5rem;
   }
 
   body {
-    background-color: rgb(var(--bg));
-    color: rgb(var(--fg));
+    background-color: rgb(var(--paper));
+    color: rgb(var(--ink));
     font-family: var(--font-sans);
-    /* 中文在低分屏的笔画更清晰 */
+    /* 中文在非 Retina 屏上笔画更清晰 */
     -webkit-font-smoothing: antialiased;
+    /* 长英文单词与 URL 不撑破容器；中文本身可任意断行 */
+    overflow-wrap: break-word;
+    /* 底色切换时让滚动条一起换色，避免暗色下留一条白边 */
+    scrollbar-color: rgb(var(--hairline-strong)) transparent;
   }
 
-  /* 统一焦点环：键盘可达性基线，禁止在组件里 outline: none 而不给替代样式 */
+  /* 焦点环：键盘可达性基线。禁止在组件里写 outline: none 而不给替代样式 */
   :focus-visible {
     outline: 2px solid rgb(var(--accent));
     outline-offset: 3px;
+    border-radius: 2px;
   }
 
   ::selection {
     background-color: rgb(var(--accent) / 0.18);
   }
 
+  /* 图片默认不溢出容器，且保持比例 */
+  img,
+  video {
+    max-width: 100%;
+    height: auto;
+  }
+
   /* 全局动效兜底：用户声明减少动效时，停掉所有过渡与动画 */
   @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+
     *,
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
-      scroll-behavior: auto !important;
     }
+  }
+}
+
+@layer components {
+  /* 统一过渡：常驻 transition 会让首屏与滚动重绘带上延迟，因此只在交互元素上按需使用 */
+  .motion-fast {
+    transition-property: color, background-color, border-color, fill, stroke, opacity, box-shadow;
+    transition-duration: var(--duration-fast);
+    transition-timing-function: var(--ease-standard);
+  }
+
+  .motion-base {
+    transition-property: color, background-color, border-color, fill, stroke, opacity, box-shadow,
+      transform;
+    transition-duration: var(--duration-base);
+    transition-timing-function: var(--ease-standard);
+  }
+
+  /*
+     正文排版（.prose-ink）。
+     只服务于 Markdown 渲染出的富文本，不用于布局组件。
+     关键取值：中文段落行高 1.8、段间距 1em（不缩进）、行内代码用 sunken 底、
+     代码块横向滚动而不是撑破版心、表格在窄屏自身滚动。
+  */
+  .prose-ink {
+    font-size: var(--text-body);
+    line-height: 1.8;
+    color: rgb(var(--ink));
+  }
+
+  .prose-ink > * + * {
+    margin-top: 1.1em;
+  }
+
+  .prose-ink h2 {
+    margin-top: 2.2em;
+    font-family: var(--font-serif);
+    font-size: var(--text-h2);
+    line-height: 1.3;
+    letter-spacing: 0.01em;
+    color: rgb(var(--ink-strong));
+  }
+
+  .prose-ink h3 {
+    margin-top: 1.8em;
+    font-family: var(--font-serif);
+    font-size: var(--text-h3);
+    line-height: 1.4;
+    letter-spacing: 0.01em;
+    color: rgb(var(--ink-strong));
+  }
+
+  .prose-ink a {
+    color: rgb(var(--accent));
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    transition: color var(--duration-fast) var(--ease-standard);
+  }
+
+  .prose-ink a:hover {
+    color: rgb(var(--accent-hover));
+  }
+
+  .prose-ink strong {
+    color: rgb(var(--ink-strong));
+    font-weight: 600;
+  }
+
+  .prose-ink ul,
+  .prose-ink ol {
+    padding-left: 1.4em;
+  }
+
+  .prose-ink ul {
+    list-style: disc;
+  }
+
+  .prose-ink ol {
+    list-style: decimal;
+  }
+
+  .prose-ink li + li {
+    margin-top: 0.4em;
+  }
+
+  .prose-ink blockquote {
+    padding-left: 1rem;
+    border-left: 2px solid rgb(var(--accent) / 0.55);
+    color: rgb(var(--ink-muted));
+  }
+
+  .prose-ink code {
+    padding: 0.15em 0.4em;
+    border-radius: var(--radius-sm);
+    background-color: rgb(var(--paper-sunken));
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    /* 长代码不换行时允许断行，避免撑破版心 */
+    overflow-wrap: anywhere;
+  }
+
+  .prose-ink pre {
+    padding: 1rem 1.1rem;
+    border: 1px solid rgb(var(--hairline));
+    border-radius: var(--radius-card);
+    background-color: rgb(var(--paper-sunken));
+    /* 代码块自身滚动，绝不让父级出现横向溢出 */
+    overflow-x: auto;
+    font-size: 0.875rem;
+    line-height: 1.7;
+  }
+
+  .prose-ink pre code {
+    padding: 0;
+    background: none;
+    font-size: inherit;
+    overflow-wrap: normal;
+    white-space: pre;
+  }
+
+  .prose-ink table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-meta);
+  }
+
+  .prose-ink th,
+  .prose-ink td {
+    padding: 0.55rem 0.75rem;
+    border: 1px solid rgb(var(--hairline));
+    text-align: left;
+  }
+
+  .prose-ink th {
+    background-color: rgb(var(--paper-sunken));
+    color: rgb(var(--ink-strong));
+    font-weight: 600;
+  }
+
+  .prose-ink hr {
+    border-color: rgb(var(--hairline));
   }
 }
 
 /* ===========================================================================
    主题切换动画
-   常驻过渡会让首屏与滚动都被拖慢，因此只在切换瞬间由脚本打上 data-theme-anim，
-   320ms 后自动移除。支持 View Transitions 的浏览器走圆形扩散，效果更接近「换纸」。
+   ---------------------------------------------------------------------------
+   三层策略（由强到弱，均不改变内容本身）：
+   1. 支持 View Transitions：以点击位置为圆心做圆形揭露，像「换一张纸」；
+   2. 不支持该 API：给 <html> 打 data-theme-anim，由下方规则统一做颜色过渡；
+   3. prefers-reduced-motion：JS 直接切换，CSS 也把动画时长压到 0，不报错不抖动。
+
+   为什么不做常驻过渡：常驻 color/background transition 会让首屏绘制、滚动重绘
+   都带上 260ms 延迟，视觉上表现为「页面反应慢半拍」，只在切换瞬间开启才对。
    =========================================================================== */
 
-html[data-theme-anim] *,
-html[data-theme-anim] *::before,
-html[data-theme-anim] *::after {
-  transition:
-    background-color 300ms var(--ease-out-quint),
-    border-color 300ms var(--ease-out-quint),
-    color 300ms var(--ease-out-quint),
-    fill 300ms var(--ease-out-quint),
-    stroke 300ms var(--ease-out-quint);
-}
-
-/* 圆形扩散换肤：以点击位置为圆心，从 0 扩张到覆盖全屏 */
+/* 默认（也是 View Transition 生效时）不需要旧快照淡出，只做新快照扩散 */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
@@ -152,20 +397,41 @@ html[data-theme-anim] *::after {
 }
 
 ::view-transition-new(root) {
-  animation: theme-reveal 480ms var(--ease-out-quint) both;
+  animation: theme-reveal var(--duration-theme) var(--ease-out-quint) both;
 }
 
+/* 扩散半径由脚本按「圆心到最远角」精确算出，避免小圆不够覆盖或大圆空转 */
 @keyframes theme-reveal {
   from {
-    clip-path: circle(0% at var(--theme-origin-x, 50%) var(--theme-origin-y, 50%));
+    clip-path: circle(0px at var(--theme-origin-x, 50%) var(--theme-origin-y, 50%));
   }
+
   to {
-    clip-path: circle(150% at var(--theme-origin-x, 50%) var(--theme-origin-y, 50%));
+    clip-path: circle(var(--theme-radius, 150vmax) at var(--theme-origin-x, 50%)
+        var(--theme-origin-y, 50%));
   }
+}
+
+/* 降级方案：整页颜色同时渐变，背景与文字同步，不会出现深浅色断层 */
+html[data-theme-anim] *,
+html[data-theme-anim] *::before,
+html[data-theme-anim] *::after {
+  transition:
+    background-color var(--duration-base) var(--ease-standard),
+    border-color var(--duration-base) var(--ease-standard),
+    color var(--duration-base) var(--ease-standard),
+    fill var(--duration-base) var(--ease-standard),
+    stroke var(--duration-base) var(--ease-standard) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-new(root) {
     animation: none;
+  }
+
+  html[data-theme-anim] *,
+  html[data-theme-anim] *::before,
+  html[data-theme-anim] *::after {
+    transition: none !important;
   }
 }

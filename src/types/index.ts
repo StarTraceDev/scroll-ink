@@ -23,3 +23,4 @@ export type ActionResult<T = undefined> = {
  * skipped 表示「该依赖尚未接入」（如数据库），属于预期状态，不等于故障。
  */
 export type HealthStatus = 'ok' | 'degraded' | 'down' | 'skipped';
+
