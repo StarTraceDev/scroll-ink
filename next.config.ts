@@ -19,6 +19,11 @@ const nextConfig: NextConfig = {
    * 导致 standalone 产物把整个家目录纳入追踪范围。
    */
   outputFileTracingRoot: process.cwd(),
+  /**
+   * 关掉开发环境指示器。
+   * 首页是全屏沉浸式水墨画面，左下角那个圆形图标会破坏构图，验收截图里不允许出现。
+   */
+  devIndicators: false,
 };
 
 export default nextConfig;

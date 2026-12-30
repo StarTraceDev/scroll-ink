@@ -1,62 +1,62 @@
 [
   {
     "label": "d-00",
-    "rafFps": 4,
+    "rafFps": 15,
     "stats": {
-      "fps": 5,
-      "drawCalls": 4,
-      "triangles": 36772,
+      "fps": 10,
+      "drawCalls": 5,
+      "triangles": 2636,
       "progress": 0
     }
   },
   {
     "label": "d-30",
-    "rafFps": 3,
+    "rafFps": 16,
     "stats": {
-      "fps": 5,
-      "drawCalls": 4,
-      "triangles": 36772,
-      "progress": 0.299982
+      "fps": 15,
+      "drawCalls": 5,
+      "triangles": 2636,
+      "progress": 0.29999
     }
   },
   {
     "label": "d-60",
-    "rafFps": 2,
+    "rafFps": 16,
     "stats": {
-      "fps": 3,
-      "drawCalls": 4,
-      "triangles": 36772,
-      "progress": 0.6
+      "fps": 16,
+      "drawCalls": 5,
+      "triangles": 2636,
+      "progress": 0.599996
     }
   },
   {
     "label": "d-85",
-    "rafFps": 1,
+    "rafFps": 17,
     "stats": {
-      "fps": 1,
-      "drawCalls": 4,
-      "triangles": 36772,
-      "progress": 0.85
+      "fps": 15,
+      "drawCalls": 5,
+      "triangles": 2636,
+      "progress": 0.849972
     }
   },
   {
     "label": "d-100",
-    "rafFps": 2,
+    "rafFps": 16,
     "stats": {
-      "fps": 3,
-      "drawCalls": 4,
-      "triangles": 36772,
-      "progress": 1
+      "fps": 15,
+      "drawCalls": 5,
+      "triangles": 2636,
+      "progress": 0.999995
     }
   },
   {
     "label": "d-back0",
-    "rafFps": 4,
+    "rafFps": 16,
     "stats": {
-      "fps": 4,
-      "drawCalls": 4,
-      "triangles": 36772,
-      "progress": 0
+      "fps": 15,
+      "drawCalls": 5,
+      "triangles": 2636,
+      "progress": 0.000026
     }
   }
 ]

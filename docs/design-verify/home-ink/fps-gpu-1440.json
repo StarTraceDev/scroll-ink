@@ -4,8 +4,8 @@
     "fps": 60,
     "stats": {
       "fps": 60,
-      "drawCalls": 4,
-      "triangles": 36772,
+      "drawCalls": 5,
+      "triangles": 2636,
       "progress": 0
     }
   },
@@ -14,9 +14,9 @@
     "fps": 60,
     "stats": {
       "fps": 60,
-      "drawCalls": 4,
-      "triangles": 36772,
-      "progress": 0.299951
+      "drawCalls": 5,
+      "triangles": 2636,
+      "progress": 0.299976
     }
   },
   {
@@ -24,9 +24,9 @@
     "fps": 60,
     "stats": {
       "fps": 60,
-      "drawCalls": 4,
-      "triangles": 36772,
-      "progress": 0.599952
+      "drawCalls": 5,
+      "triangles": 2636,
+      "progress": 0.599976
     }
   },
   {
@@ -34,9 +34,9 @@
     "fps": 60,
     "stats": {
       "fps": 60,
-      "drawCalls": 4,
-      "triangles": 36772,
-      "progress": 0.84995
+      "drawCalls": 5,
+      "triangles": 2636,
+      "progress": 0.849997
     }
   },
   {
@@ -44,9 +44,9 @@
     "fps": 60,
     "stats": {
       "fps": 60,
-      "drawCalls": 4,
-      "triangles": 36772,
-      "progress": 0.999951
+      "drawCalls": 5,
+      "triangles": 2636,
+      "progress": 0.999975
     }
   },
   {
@@ -54,9 +54,9 @@
     "fps": 60,
     "stats": {
       "fps": 60,
-      "drawCalls": 4,
-      "triangles": 36772,
-      "progress": 0.000049
+      "drawCalls": 5,
+      "triangles": 2636,
+      "progress": 0.000028
     }
   }
 ]
