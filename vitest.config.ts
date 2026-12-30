@@ -17,13 +17,15 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['tests/unit/**/*.test.ts'],
+    include: ['tests/unit/**/*.test.ts', 'tests/integration/**/*.test.ts'],
     environment: 'node',
     env: {
       NODE_ENV: 'test',
-      // 占位连接串：单测只测纯逻辑，不应建立真实连接
-      DATABASE_URL: 'postgresql://test@localhost:5433/scroll_ink_test',
+      // 单元测试不建立连接；集成测试会连到 scroll_ink_test（独立测试库，与开发库隔离）
+      DATABASE_URL: 'postgresql://gaomingxin@localhost:5433/scroll_ink_test',
       LOG_LEVEL: 'error',
+      // 32 字符以上的固定测试密钥：不读 .env，避免测试结果受本地配置影响
+      JWT_ACCESS_SECRET: 'test-only-secret-do-not-use-in-production-0001',
     },
   },
 });

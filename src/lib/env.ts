@@ -32,6 +32,12 @@ const serverSchema = z.object({
     }),
   REDIS_URL: z.string().min(1).optional(),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  /**
+   * Access Token 的 HS256 签名密钥。
+   * 必填且长度下限 32 字节：短密钥可被离线暴力破解，等于没有签名。
+   * 生产环境应由部署侧注入，不能写进仓库。
+   */
+  JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET 至少 32 个字符'),
 });
 
 export type ServerEnv = z.infer<typeof serverSchema>;
@@ -67,6 +73,7 @@ export function serverEnv(): ServerEnv {
     DATABASE_URL: process.env.DATABASE_URL,
     REDIS_URL: process.env.REDIS_URL,
     LOG_LEVEL: process.env.LOG_LEVEL,
+    JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET,
   });
   if (!parsed.success) {
     const detail = parsed.error.issues

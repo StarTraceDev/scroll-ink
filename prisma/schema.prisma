@@ -278,6 +278,9 @@ model PostRevision {
 model RefreshToken {
   id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId    String    @map("user_id") @db.Uuid
+  /// 令牌家族：一次登录生成一个 family，轮换时沿用。
+  /// 检测到旧令牌重放时按 family 整链吊销，避免「撤销了一个却留下兄弟令牌」。
+  familyId  String    @default(dbgenerated("gen_random_uuid()")) @map("family_id") @db.Uuid
   tokenHash String    @unique @map("token_hash") @db.VarChar(64)
   userAgent String?   @map("user_agent") @db.VarChar(255)
   ipHash    String?   @map("ip_hash") @db.VarChar(64)
@@ -287,6 +290,7 @@ model RefreshToken {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([familyId], map: "idx_refresh_family")
   @@map("refresh_tokens")
 }
 

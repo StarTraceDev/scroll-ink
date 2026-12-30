@@ -87,10 +87,16 @@ function bigintReplacer(_key: string, value: unknown): unknown {
   return typeof value === 'bigint' ? value.toString() : value;
 }
 
-/** 把载荷转成标准 Response，供 Route Handler 返回 */
-export function toResponse(payload: ApiPayload): Response {
+/**
+ * 把载荷转成标准 Response，供 Route Handler 返回。
+ * `decorate` 用于追加响应头：认证接口要写多枚 Set-Cookie，Headers.append 是唯一能
+ * 保留多条同名字段的方式，而 payload.headers 是普通对象做不到这点。
+ */
+export function toResponse(payload: ApiPayload, decorate?: (headers: Headers) => void): Response {
+  const headers = new Headers(payload.headers);
+  decorate?.(headers);
   return new Response(JSON.stringify(payload.body, bigintReplacer), {
     status: payload.status,
-    headers: payload.headers,
+    headers,
   });
 }
