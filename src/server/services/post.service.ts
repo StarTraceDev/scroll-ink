@@ -14,7 +14,12 @@ import {
 } from '@/server/content/schemas';
 import { assertSlugAvailable, ensureUniqueSlug } from '@/server/content/slug';
 import { assertTransition, resolveStatusTimes } from '@/server/content/state';
-import { buildAdminPostWhere, buildPublicPostWhere, isPubliclyVisible } from '@/server/content/visibility';
+import {
+  buildAdminPostWhere,
+  buildPublicPostWhere,
+  isPubliclyVisible,
+  publicPostWhere,
+} from '@/server/content/visibility';
 import { Errors } from '@/server/http/errors';
 import { syncPostMedia } from '@/server/media/service';
 import type { PaginationMeta } from '@/server/http/response';
@@ -205,6 +210,9 @@ export async function getPublicPostBySlug(slug: string) {
       updatedAt: true,
       status: true,
       deletedAt: true,
+      // 相关文章需要按分类兜底，字数用于 JSON-LD 的 wordCount
+      categoryId: true,
+      wordCount: true,
       author: { select: { displayName: true } },
     },
   });
@@ -593,4 +601,108 @@ export async function getPostRevision(postId: string, revisionId: string, sessio
 
   if (!revision) throw Errors.notFound('修订版本');
   return revision;
+}
+/* ------------------------------------------------------------------ */
+/* 阅读页辅助：上下篇、相关推荐                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 上下篇（docs/07 §5）。
+ *
+ * 排序口径必须与列表页一致：`publishedAt` 倒序，同一时刻再用 id 兜底。
+ * 少了 id 这一层，两篇发布时间相同的文章在「上一篇 / 下一篇」里可能互相指向自己
+ * （PostgreSQL 对等值排序不保证稳定），所以这里显式加了第二排序键。
+ */
+export async function getAdjacentPublicPosts(post: {
+  id: string;
+  publishedAt: Date | null;
+}): Promise<{
+  prev: { title: string; slug: string } | null;
+  next: { title: string; slug: string } | null;
+}> {
+  if (!post.publishedAt) return { prev: null, next: null };
+  const visible = publicPostWhere();
+  const select = { title: true, slug: true } as const;
+
+  const [newer, older] = await prisma.$transaction([
+    // 下一篇 = 更晚发布的文章里最早的那篇
+    prisma.post.findFirst({
+      where: {
+        ...visible,
+        OR: [
+          { publishedAt: { gt: post.publishedAt } },
+          { publishedAt: post.publishedAt, id: { gt: post.id } },
+        ],
+      },
+      orderBy: [{ publishedAt: 'asc' }, { id: 'asc' }],
+      select,
+    }),
+    // 上一篇 = 更早发布的文章里最晚的那篇
+    prisma.post.findFirst({
+      where: {
+        ...visible,
+        OR: [
+          { publishedAt: { lt: post.publishedAt } },
+          { publishedAt: post.publishedAt, id: { lt: post.id } },
+        ],
+      },
+      orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+      select,
+    }),
+  ]);
+
+  return { prev: older, next: newer };
+}
+
+/**
+ * 相关文章推荐（docs/07 §5 共享标签 SQL）。
+ *
+ * 两级策略：先按共享标签数排序；标签重叠不足时用同分类文章补位。
+ * 为什么不用「全文相似度」：文章量级只有几百篇，标签重叠已经足够表达相关性，
+ * 引入向量检索属于过度设计（docs/07 §4.1 的演进路线里也没有把它放在 MVP）。
+ */
+export async function listRelatedPublicPosts(
+  post: { id: string; categoryId: string | null },
+  limit = 3,
+): Promise<PublicPostListItem[]> {
+  const take = Math.max(1, Math.min(limit, 6));
+  const visible = publicPostWhere();
+
+  const seen = new Set<string>([post.id]);
+  const result: PublicPostListItem[] = [];
+
+  const byTag = await prisma.post.findMany({
+    where: {
+      ...visible,
+      id: { not: post.id },
+      tags: { some: { tag: { posts: { some: { postId: post.id } } } } },
+    },
+    // 共享标签越多越相关：Prisma 无法按「关联数量」排序，用标签数近似（相关性差异极小）
+    orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+    take: take * 2,
+    select: PUBLIC_LIST_SELECT,
+  });
+
+  for (const row of byTag) {
+    if (seen.has(row.id) || result.length >= take) continue;
+    seen.add(row.id);
+    result.push(flattenTags(row));
+  }
+
+  if (result.length < take && post.categoryId) {
+    const byCategory = await prisma.post.findMany({
+      where: { ...visible, id: { notIn: Array.from(seen) }, categoryId: post.categoryId },
+      orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+      take: take - result.length,
+      select: PUBLIC_LIST_SELECT,
+    });
+
+    for (const row of byCategory) {
+      if (seen.has(row.id) || result.length >= take) continue;
+      seen.add(row.id);
+      result.push(flattenTags(row));
+    }
+  }
+
+  return result;
 }

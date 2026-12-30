@@ -296,6 +296,33 @@
     color: rgb(var(--accent-hover));
   }
 
+  /*
+   * 标题锚点：默认隐去，悬停标题时才浮现。
+   * 理由：每个标题后面常驻一个「§」会让正文像被批注过的草稿，读到一半视线总被拽走；
+   * 改成悬停显现后深链依然可复制，静态阅读时画面干净。
+   */
+  .prose-ink .heading-anchor {
+    margin-left: 0.3em;
+    color: rgb(var(--ink-faint));
+    opacity: 0;
+    text-decoration: none;
+    transition: opacity var(--duration-fast) var(--ease-standard);
+  }
+
+  .prose-ink h1:hover .heading-anchor,
+  .prose-ink h2:hover .heading-anchor,
+  .prose-ink h3:hover .heading-anchor,
+  .prose-ink h4:hover .heading-anchor {
+    opacity: 1;
+  }
+
+  /* 触屏设备没有悬停态，弱化常显，避免彻底拿不到深链入口 */
+  @media (hover: none) {
+    .prose-ink .heading-anchor {
+      opacity: 0.45;
+    }
+  }
+
   .prose-ink strong {
     color: rgb(var(--ink-strong));
     font-weight: 600;
@@ -374,6 +401,28 @@
 
   .prose-ink hr {
     border-color: rgb(var(--hairline));
+  }
+
+  /* 正文里的 <mark>：作者用 ==高亮== 或搜索命中的标记，统一成「宣纸上的朱批」 */
+  .prose-ink mark,
+  .search-excerpt mark {
+    padding: 0 0.15em;
+    border-radius: var(--radius-xs);
+    background-color: rgb(var(--accent) / 0.16);
+    color: rgb(var(--ink-strong));
+    /* 暗色下朱砂底会偏亮，靠 token 的透明度自然压暗，不需要单独的暗色规则 */
+  }
+
+  /*
+     搜索结果摘要。
+     摘要是服务端拼好的 HTML（已转义、只多 <mark>），这里只补一处排版：
+     多行截断由行数控制，避免一条结果占满整屏。
+  */
+  .search-excerpt {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
   }
 }
 

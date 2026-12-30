@@ -9,7 +9,7 @@ import { siteConfig } from '@/config/site.config';
 export function SiteFooter() {
   return (
     <footer className="mt-[var(--section-gap)] border-t border-hairline">
-      <div className="mx-auto grid w-full max-w-wide gap-8 px-[var(--gutter)] py-12 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr]">
+      <div className="mx-auto grid w-full max-w-wide gap-8 px-[var(--gutter)] py-12 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
         <div className="flex flex-col gap-2">
           <p className="font-serif text-h4 text-ink-strong">{siteConfig.name}</p>
           <p className="max-w-xs text-meta text-ink-muted">{siteConfig.description}</p>
@@ -22,6 +22,22 @@ export function SiteFooter() {
           <h2 className="mb-1 text-caption tracking-[0.18em] text-ink-faint">导航</h2>
           <ul className="flex flex-col">
             {siteConfig.nav.map((item) => (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  className="motion-fast flex min-h-11 items-center text-meta text-ink-muted hover:text-accent"
+                >
+                  {item.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        <nav aria-label="页脚浏览">
+          <h2 className="mb-1 text-caption tracking-[0.18em] text-ink-faint">浏览</h2>
+          <ul className="flex flex-col">
+            {siteConfig.browse.map((item) => (
               <li key={item.href}>
                 <Link
                   href={item.href}

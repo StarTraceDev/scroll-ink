@@ -311,3 +311,52 @@ export async function deleteTag(id: string, session: Session) {
 
   return { id, name: current.name };
 }
+/**
+ * 按 slug 取单个分类（前台分类页用）。
+ *
+ * 返回 null 而不是抛错，是刻意的：页面层要 `notFound()`，接口层要 404，
+ * 两者对「不存在」的响应不同，让调用方各自决定比在这里固定一种更好。
+ * 计数口径与 listCategories('public') 一致：只数已发布文章，避免页面上
+ * 显示「12 篇」却只列得出 8 篇。
+ */
+export async function getPublicCategoryBySlug(slug: string): Promise<TaxonomyItem | null> {
+  const row = await prisma.category.findFirst({
+    where: { slug, deletedAt: null },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      description: true,
+      sortOrder: true,
+      posts: { where: PUBLIC_POST_WHERE, select: { id: true } },
+    },
+  });
+
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    description: row.description,
+    sortOrder: row.sortOrder,
+    postCount: row.posts.length,
+  };
+}
+
+/** 按 slug 取单个标签（前台标签页用），口径同 listTags('public') */
+export async function getPublicTagBySlug(
+  slug: string,
+): Promise<Omit<TaxonomyItem, 'description' | 'sortOrder'> | null> {
+  const row = await prisma.tag.findFirst({
+    where: { slug, deletedAt: null },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      posts: { where: PUBLIC_LINK_WHERE, select: { postId: true } },
+    },
+  });
+
+  if (!row) return null;
+  return { id: row.id, name: row.name, slug: row.slug, postCount: row.posts.length };
+}

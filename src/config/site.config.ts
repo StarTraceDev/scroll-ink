@@ -18,12 +18,19 @@ export const siteConfig = {
   locale: 'zh-CN',
   /** 服务标识与版本，健康检查接口读取；发版时同步升 version */
   service: { name: 'scroll-ink', version: '0.1.0' },
-  /** 导航骨架，真实路由在后续模块接入 */
+  /** 主导航：只放四个入口，超过五个在 768px 宽度下会挤掉主题切换按钮 */
   nav: [
     { href: '/', label: '首页' },
     { href: '/posts', label: '文章' },
     { href: '/archives', label: '归档' },
+    { href: '/search', label: '搜索' },
     { href: '/about', label: '关于' },
+  ],
+  /** 页脚「浏览」导航：分类与标签总览放在这里，不进页头（页头容纳不下） */
+  browse: [
+    { href: '/categories', label: '分类' },
+    { href: '/tags', label: '标签' },
+    { href: '/search', label: '搜索' },
   ],
 } as const;
 
