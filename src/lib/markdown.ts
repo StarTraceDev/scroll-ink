@@ -9,6 +9,7 @@ import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
 import { visit } from 'unist-util-visit';
 import type { Element, Root as HastRoot } from 'hast';
+import { remarkDrawingEmbed } from '@/server/content/remark-drawing';
 
 /**
  * Markdown 渲染管线（docs/06 §1.4、docs/09 §2.1）。
@@ -188,6 +189,10 @@ export function countWords(text: string): { wordCount: number; readingTime: numb
 const processor = unified()
   .use(remarkParse)
   .use(remarkGfm)
+  // 绘图嵌入必须在 remarkRehype 之前：它工作在 mdast 阶段，
+  // 把 ```excalidraw 代码块换成 figure/img 的 html 节点，之后照常被 rehypeRaw 解析、
+  // 被 rehypeSanitize 过滤（见 server/content/remark-drawing.ts 的说明）
+  .use(remarkDrawingEmbed)
   .use(remarkRehype, { allowDangerousHtml: true, footnoteLabel: '参考链接' })
   .use(rehypeRaw)
   .use(rehypeSlug)

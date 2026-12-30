@@ -36,6 +36,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/admin/categories', label: '分类', pending: true },
   { href: '/admin/comments', label: '评论', pending: true },
   { href: '/admin/media', label: '媒体' },
+  { href: '/admin/drawings', label: '绘图' },
   { href: '/admin/users', label: '用户', adminOnly: true, pending: true },
   { href: '/admin/settings', label: '设置', adminOnly: true, pending: true },
 ];

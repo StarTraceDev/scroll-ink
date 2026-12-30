@@ -64,6 +64,7 @@ model User {
   revisions     PostRevision[]
   refreshTokens RefreshToken[]
   auditLogs     AuditLog[]
+  drawings      Drawing[]
 
   @@map("users")
 }
@@ -341,4 +342,36 @@ model AuditLog {
 
   @@index([createdAt(sort: Desc)], map: "idx_audit_created")
   @@map("audit_logs")
+}
+
+/// 绘图状态：草稿只在后台可见，发布后才会出现在文章正文与独立展示页
+enum DrawingStatus {
+  draft
+  published
+}
+
+/// Excalidraw 绘图。场景数据存 JSON（elements / appState / files），
+/// 另存一份导出后的 SVG 与 PNG 缩略图文件路径，供前台只读展示与后台列表使用。
+/// 为什么同时存场景与导出物：场景是「可再编辑」的源，SVG/PNG 是「不可执行」的展示产物，
+/// 前台只碰后者，浏览器里就不会出现 Excalidraw 运行时，也就不存在编辑控件与交互。
+model Drawing {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title         String        @db.VarChar(120)
+  slug          String        @unique @db.VarChar(80)
+  /// Excalidraw 场景：{ type, version, elements, appState, files }
+  scene         Json
+  /// 导出 SVG 的站内相对路径（/uploads/drawings/xxx.svg），入库前已消毒
+  svgPath       String?       @map("svg_path") @db.VarChar(255)
+  /// 列表缩略图路径（PNG）
+  thumbnailPath String?       @map("thumbnail_path") @db.VarChar(255)
+  status        DrawingStatus @default(draft)
+  authorId      String        @map("author_id") @db.Uuid
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt     DateTime?     @map("deleted_at") @db.Timestamptz(6)
+
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([status, updatedAt])
+  @@map("drawings")
 }
