@@ -47,3 +47,6 @@ Thumbs.db
 
 # 运行期上传的图片（本地存储实现写入 public/uploads，不入库）
 public/uploads/
+
+# 临时验证产物（截图、探测脚本、样式备份等）：只在本机用，不入库
+/temp/

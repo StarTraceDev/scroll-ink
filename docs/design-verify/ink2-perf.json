@@ -1,0 +1,15 @@
+{
+  "perf": {
+    "frames": 644,
+    "avgFrameMs": 16.95,
+    "p95FrameMs": 16.7,
+    "worstFrameMs": 116.7,
+    "approxFps": 59,
+    "inkPixels": 45829,
+    "inkRatio": 0.0128
+  },
+  "jsBytes": {
+    "files": 9,
+    "kbGzip": 113
+  }
+}

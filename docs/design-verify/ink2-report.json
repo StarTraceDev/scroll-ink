@@ -1,0 +1,25 @@
+{
+  "desktop": {
+    "canvas": {
+      "w": 2304,
+      "h": 1548
+    },
+    "heroHeight": 774,
+    "bodyBg": "rgb(252, 251, 249)",
+    "touched": "1"
+  },
+  "mobile": {
+    "canvas": {
+      "w": 780,
+      "h": 1688
+    },
+    "treeRect": {
+      "h": 844,
+      "top": 65
+    }
+  },
+  "nojs": {
+    "hasNoscript": true,
+    "postCount": 11
+  }
+}

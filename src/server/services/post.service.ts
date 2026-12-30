@@ -706,3 +706,18 @@ export async function listRelatedPublicPosts(
 
   return result;
 }
+
+/**
+ * 首页形态种子只需要 id + updatedAt，不需要标题与正文。
+ *
+ * 单独开一个查询而不是复用列表查询：列表的 select 里没有 updatedAt，
+ * 为了种子去扩列表的返回结构，会让每个列表页都多带一个用不到的字段。
+ */
+export async function listPostSeedSources(limit = 60): Promise<{ id: string; updatedAt: Date }[]> {
+  return prisma.post.findMany({
+    where: publicPostWhere(),
+    select: { id: true, updatedAt: true },
+    orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+    take: limit,
+  });
+}
