@@ -1,20 +1,20 @@
 /**
  * 水墨树骨架（纯函数，无 three 依赖，可在 node 里单测）。
  *
- * 坐标空间：y = 0 是地平线，主干自地平线向上到 y≈0.82，树梢约 0.95；
- * x 以主干为轴（树身居中）。每笔画记录生长窗口 t0/t1，shader 据此决定墨走到哪儿：
- *   0.02~0.30  主干（根笔 t0 略小于 0，0% 时画面里是一小截贴地的根）
- *   0.26~0.63  主枝
- *   0.36~0.67  次枝
- *   0.50~0.81  细枝与梢
- *   0.58~0.86  墨叶（个字/介字成组）
- *   0.86~0.99  梅花
+ * 坐标空间：y = 0 是地平线。主干自地平线下 y=-0.2 起笔、向上到 y=0.685 止于分叉，
+ * 底部那截被画布裁掉，屏幕上看到的是"树干从地里长出来"而不是悬空柱子。
  *
- * 树形不是「沿球形包络均匀分枝」，而是手定的不对称骨架：主干挺直略弯，
- * 主枝向上斜出、长短悬殊，右上与左中各留明显缺口，所以树冠轮廓是开口的。
+ * 骨架是**手定**的，不再随机分形：主干是一张写在纸上的 S 弯控制点表，
+ * 主枝是七行写死的（挂点高度 / 上扬角 / 长度 / 起笔半宽），
+ * 每根主枝在自身 2/3 处再分两根短直末级梢，根三条。草图见 temp/sketch/。
  *
- * 每一笔的宽度沿笔路严格单调收窄（不叠提按起伏），提按与枯润全部交给片元：
- * 几何只负责「笔路在哪、多宽」，墨色浓淡由 shader 沿笔向低频渐变。
+ * 生长窗口：
+ *   -0.02~0.03  根（0% 时画面里只有这几笔）
+ *   0.02~0.30   主干
+ *   0.26~0.58   主枝（7 根，左右不均，相对竖直上扬 13°~52°）
+ *   0.44~0.72   末级枝梢（每根主枝两根，0.42 比例，末端收尖）
+ *   0.58~0.88   墨叶（每簇 3~5 笔"个/介"排布，单笔视口 3%~5%）
+ *   0.86~0.99   梅花（18~24 朵，末端枝梢 2~4 朵一簇）
  */
 
 import { mulberry32 } from './seed';
@@ -27,11 +27,11 @@ export interface Point {
 export interface InkBranch {
   /** 折线采样点（沿笔画方向，从根到梢） */
   points: Point[];
-  /** 每个采样点的半宽，沿笔路严格单调不增 */
+  /** 每个采样点的半宽。枝干单调收窄；叶笔中段饱满、两端出锋，故意非单调 */
   widths: number[];
-  /** 0=主干 1=主枝 2=次枝 3=细枝/梢/叶 */
+  /** 0=主干 1=主枝 2=次枝 3=末级枝梢/叶 */
   depth: number;
-  /** 起笔墨色浓度 0..1（1 为焦墨），沿笔向还要再衰减 */
+  /** 起笔墨色浓度 0..1（1 为焦墨） */
   tone: number;
   /** 枯笔飞白强度 0..1 */
   dry: number;
@@ -47,7 +47,7 @@ export interface InkBranch {
 export interface InkFlower {
   x: number;
   y: number;
-  /** 半径（世界单位） */
+  /** 直径（世界单位） */
   size: number;
   angle: number;
   t0: number;
@@ -79,21 +79,96 @@ export interface InkSkeleton {
 
 export const GROWTH = {
   trunk: { t0: 0.02, t1: 0.3 },
-  limb: { t0: 0.26, dur: 0.22 },
-  sub: { dur: 0.17, relay: 0.55 },
-  twig: { dur: 0.13, relay: 0.55 },
-  leaf: { t0: 0.58, dur: 0.08 },
-  flower: { t0: 0.86, dur: 0.07 },
+  limb: { t0: 0.26, dur: 0.2 },
+  twig: { t0: 0.44, dur: 0.16 },
+  leaf: { t0: 0.58, dur: 0.1 },
+  flower: { t0: 0.86, dur: 0.08 },
 } as const;
 
 /** 地平线在视口里的高度占比（树根扎在这条线以下） */
 export const HORIZON_RATIO = 0.12;
 
-const DEPTH_TONE = [1, 0.92, 0.72, 0.56];
-const DEPTH_DRY = [0.5, 0.54, 0.62, 0.7];
-const DEPTH_ALPHA = [1.0, 0.94, 0.84, 0.72];
+/** 相机可见的世界高度：视口高度固定映射成这个值，横向按宽高比展开 */
+export const VIEW_HEIGHT = 1.06;
+
+/**
+ * 主干顶（分叉点）在视口里的高度占比。
+ * 构图缩放按它算：主干可见高度 = 1 - 0.35 = 65%，落在要求的 62%~68%。
+ */
+export const TRUNK_TOP_SCREEN = 0.35;
+
+/** 主干起笔高度：落到视口底部之外，底端平切边被画布裁掉 */
+export const TRUNK_ROOT_Y = -0.2;
+/** 主干顶端（分叉点）高度：树不是一根粗管直贯到树冠顶，到此为止 */
+export const TRUNK_TOP_Y = 0.685;
+/** 主干起笔半宽：屏幕实测约视口宽 6%（1440 下约 86px） */
+export const TRUNK_BASE_HALF = 0.06;
+/** 主干顶端半宽：约视口宽 1.5% */
+export const TRUNK_TOP_HALF = 0.0155;
+
+const DEPTH_TONE = [0.96, 0.68, 0.6, 0.52];
+const DEPTH_DRY = [0.5, 0.54, 0.6, 0.62];
+const DEPTH_ALPHA = [1.0, 0.97, 0.92, 0.86];
 
 const DEG = Math.PI / 180;
+
+/**
+ * 主干中心线控制点（手定，从下往上）：先向右起步，中段压向左，
+ * 过 y≈0.4 再向右甩出去，分叉点落回 x≈0.088。
+ * 这条 S 是"树身有姿态"的全部来源，别再换成随机抖动。
+ */
+const TRUNK_PTS: Point[] = [
+  { x: 0.022, y: TRUNK_ROOT_Y },
+  { x: 0.004, y: 0.0 },
+  { x: -0.055, y: 0.14 },
+  { x: -0.072, y: 0.28 },
+  { x: -0.03, y: 0.42 },
+  { x: 0.035, y: 0.55 },
+  { x: 0.084, y: 0.65 },
+  { x: 0.088, y: TRUNK_TOP_Y },
+];
+
+interface LimbSpec {
+  /** 挂点高度（主干上的 y） */
+  atY: number;
+  /** 相对竖直方向的上扬角，正=向右，负=向左（deg） */
+  deg: number;
+  /** 长度（世界单位；主干可见长 0.885，最短枝约为其 1/4） */
+  len: number;
+  /** 起笔半宽 */
+  w: number;
+  /** 弯势，越小越直（禁止钩状回卷） */
+  bow: number;
+}
+
+/**
+ * 主枝表（手定，见草图）：七根，右三左四，长度 0.21~0.68（三倍以上差）。
+ * 上扬角全部落在 13°~52°，最长的两根几乎斜挑出去把树冠拉宽。
+ * 挂点从 0.30 一路排到 0.685，枝不挤在顶部，中段也有枝可看。
+ */
+const LIMBS: LimbSpec[] = [
+  { atY: 0.16, deg: -36, len: 0.4, w: 0.029, bow: 0.09 },
+  { atY: 0.28, deg: 42, len: 0.38, w: 0.026, bow: -0.08 },
+  { atY: 0.4, deg: -50, len: 0.74, w: 0.023, bow: 0.08 },
+  { atY: 0.5, deg: 50, len: 0.68, w: 0.02, bow: -0.07 },
+  { atY: 0.58, deg: -24, len: 0.22, w: 0.0185, bow: 0.06 },
+  { atY: 0.64, deg: 34, len: 0.3, w: 0.017, bow: -0.06 },
+  { atY: 0.685, deg: -20, len: 0.26, w: 0.016, bow: 0.05 },
+];
+
+/**
+ * 根：三条，向两侧斜下方张开（数学角），宽而短，墨色比主干淡。
+ * 等角放射会变成八爪鱼，所以三条的角度与长度都刻意不等。
+ */
+const ROOTS: { deg: number; len: number; w: number }[] = [
+  { deg: 200, len: 0.13, w: 0.03 },
+  { deg: 160, len: 0.095, w: 0.025 },
+  { deg: 340, len: 0.115, w: 0.028 },
+];
+
+/** 墨叶两档浓淡：淡墨半透明，最淡的一档几乎化开 */
+const LEAF_TONES = [0.42, 0.26];
+const LEAF_ALPHAS = [0.56, 0.4];
 
 function quad(a: Point, c: Point, b: Point, steps: number): Point[] {
   const out: Point[] = [];
@@ -108,6 +183,32 @@ function quad(a: Point, c: Point, b: Point, steps: number): Point[] {
   return out;
 }
 
+/** Catmull-Rom 平滑：把主干控制点连成连续曲线，避免折角 */
+function catmullRom(pts: Point[], perSeg: number): Point[] {
+  const out: Point[] = [];
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const p0 = pts[Math.max(i - 1, 0)]!;
+    const p1 = pts[i]!;
+    const p2 = pts[i + 1]!;
+    const p3 = pts[Math.min(i + 2, pts.length - 1)]!;
+    for (let s = 0; s < perSeg; s += 1) {
+      const t = s / perSeg;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      out.push({
+        x:
+          0.5 *
+          (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+        y:
+          0.5 *
+          (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
+      });
+    }
+  }
+  out.push(pts[pts.length - 1]!);
+  return out;
+}
+
 /** 弦中点沿法线偏移 bow×弦长，得到写意的弯势（不直挺） */
 function bowed(a: Point, b: Point, bow: number): Point {
   const dx = b.x - a.x;
@@ -115,10 +216,6 @@ function bowed(a: Point, b: Point, bow: number): Point {
   return { x: (a.x + b.x) / 2 - dy * bow, y: (a.y + b.y) / 2 + dx * bow };
 }
 
-/**
- * 严格单调收窄：宽度只减不增，末梢收成尖。
- * 提按起伏不放在几何上——几何一抖，条带的顶点环就会自交，成了「黑刀刃」。
- */
 /** 逐点压成单调不增：宽度序列里不允许出现"又变粗"的回头弯 */
 function monotonize(widths: number[]): number[] {
   const out = widths.slice();
@@ -139,69 +236,54 @@ export function taperWidths(w0: number, w1: number, n: number, curve = 0.9): num
   return out;
 }
 
-/** 把一笔的走向朝「竖直向上」偏 amt 弧度：写意的枝都是往上挑的 */
-function toUp(angle: number, amt: number): number {
-  const up = Math.PI / 2;
-  return angle + Math.sign(up - angle) * amt;
-}
-
-interface LimbSpec {
-  /** 挂点（主干 0~1） */
-  t: number;
-  /** 出枝角度（数学角，0=右，90=上） */
-  deg: number;
-  len: number;
-  w: number;
-  /** 弯势：正负决定往哪边弓 */
-  bow: number;
-}
-
 /**
- * 主枝表——写意构图的关键，刻意不匀：
- * 右下只有一根短的下垂枝，右上 20°~44° 之间没有枝（缺角），
- * 左中 100°~148° 也是空的，所以树冠右上与左上各有一个开口。
+ * 叶笔的宽度剖面：两端出锋、中段饱满，形状像一片墨叶而不是一根针。
+ * 刻意**非单调**——枝干才单调收窄，叶笔的笔肚在中段。
  */
-const LIMBS: LimbSpec[] = [
-  { t: 0.16, deg: -22, len: 0.16, w: 0.022, bow: 0.34 },
-  { t: 0.28, deg: 202, len: 0.42, w: 0.029, bow: -0.26 },
-  { t: 0.39, deg: 5, len: 0.34, w: 0.031, bow: -0.2 },
-  { t: 0.49, deg: 168, len: 0.24, w: 0.025, bow: 0.24 },
-  { t: 0.58, deg: 44, len: 0.4, w: 0.028, bow: -0.18 },
-  { t: 0.67, deg: 152, len: 0.19, w: 0.02, bow: 0.22 },
-  { t: 0.77, deg: 66, len: 0.28, w: 0.018, bow: -0.14 },
-  { t: 0.87, deg: 128, len: 0.12, w: 0.013, bow: 0.16 },
-];
-
-interface StrokeSpec {
-  pts: Point[];
-  widths: number[];
-  depth: number;
-  t0: number;
-  dur: number;
-  toneScale?: number;
-  dry?: number;
-  alpha?: number;
-  leaf?: boolean;
+function spindleWidths(peak: number, n: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const t = n <= 1 ? 0 : i / (n - 1);
+    // 前 40% 起锋快、后 60% 收锋慢，笔肚略偏后半段
+    // 两端不留到零宽：毛笔起笔就有锋，零宽会让笔尖在纸上化成一缕雾
+    const shape = 0.16 + 0.84 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.82)), 0.62);
+    out.push(Math.max(peak * shape, 0.0006));
+  }
+  return out;
 }
 
-export function buildSkeleton(seed: number): InkSkeleton {
-  const rnd = mulberry32(seed >>> 0);
+export function buildSkeleton(seed = 0x5c9011): InkSkeleton {
+  const rnd = mulberry32(seed);
   const branches: InkBranch[] = [];
   const flowers: InkFlower[] = [];
   const earth: InkEarth[] = [];
+  let strokeSeed = 1;
+  const nextSeed = (): number => {
+    strokeSeed = (strokeSeed * 1103515245 + 12345) % 2147483648;
+    return strokeSeed / 2147483648;
+  };
 
-  const add = (spec: StrokeSpec): InkBranch => {
-    const depth = spec.depth;
+  const add = (spec: {
+    pts: Point[];
+    widths: number[];
+    depth: number;
+    t0: number;
+    dur: number;
+    toneScale?: number;
+    alpha?: number;
+    dry?: number;
+    leaf?: boolean;
+  }): InkBranch => {
     const branch: InkBranch = {
       points: spec.pts,
-      widths: monotonize(spec.widths),
-      depth,
-      tone: Math.min((DEPTH_TONE[depth] ?? 0.7) * (spec.toneScale ?? 1), 1),
-      dry: Math.min((spec.dry ?? DEPTH_DRY[depth] ?? 0.55), 1.2),
-      alpha: Math.min((spec.alpha ?? DEPTH_ALPHA[depth] ?? 0.6), 1),
+      widths: spec.widths,
+      depth: spec.depth,
+      tone: (DEPTH_TONE[spec.depth] ?? 0.7) * (spec.toneScale ?? 1),
+      dry: spec.dry ?? DEPTH_DRY[spec.depth] ?? 0.6,
+      alpha: spec.alpha ?? DEPTH_ALPHA[spec.depth] ?? 0.86,
       t0: spec.t0,
-      t1: Math.min(spec.t0 + spec.dur, 0.992),
-      seed: rnd(),
+      t1: Math.min(spec.t0 + spec.dur, 0.995),
+      seed: nextSeed(),
       leaf: spec.leaf ?? false,
     };
     branches.push(branch);
@@ -209,257 +291,253 @@ export function buildSkeleton(seed: number): InkSkeleton {
   };
 
   /* ------------------------------------------------------------ 主干 ---- */
-  // 挺拔略弯：只在三分之一处偏一点，避免整根笔直像柱子
-  const trunkPts = // 起笔点落到视口底部之外：主干底端那道平切边会被画布裁掉，不会形成裙摆
-  quad({ x: 0.012, y: -0.2 }, { x: -0.052, y: 0.32 }, { x: 0.036, y: 0.82 }, 56);
-  const trunkWidths = taperWidths(0.062, 0.006, trunkPts.length, 0.95);
+  const trunkPts = catmullRom(TRUNK_PTS, 14);
+  const trunkWidths = monotonize(
+    trunkPts.map((p) => {
+      const t = Math.min(Math.max((p.y - TRUNK_ROOT_Y) / (TRUNK_TOP_Y - TRUNK_ROOT_Y), 0), 1);
+      // 1.15 次幂：根部收得缓，靠近分叉处才明显变细，像树干而不是锥子
+      return TRUNK_BASE_HALF + (TRUNK_TOP_HALF - TRUNK_BASE_HALF) * Math.pow(t, 1.15);
+    }),
+  );
   const trunk = add({
     pts: trunkPts,
     widths: trunkWidths,
     depth: 0,
     t0: GROWTH.trunk.t0,
     dur: GROWTH.trunk.t1 - GROWTH.trunk.t0,
-    dry: 0.42,
-    alpha: 1.0,
+    toneScale: 1,
+    dry: 0.5,
   });
 
-
-  // 根笔：贴地向外撇的短粗笔，让树"踩"在地平线上
-  for (const side of [-1, 1]) {
-    const anchorY = -0.012;
-    const anchor = { x: (side < 0 ? -0.012 : 0.02) + side * 0.006, y: anchorY };
-    // 贴地横出：斜向下撇会跟主干一起形成一条裙摆
-    const angle = (side < 0 ? 187 : 353) * DEG + (rnd() - 0.5) * 0.1;
-    const len = (side < 0 ? 0.118 : 0.104) + rnd() * 0.03;
-    const tip = { x: anchor.x + Math.cos(angle) * len, y: anchor.y + Math.sin(angle) * len * 0.35 - 0.008 };
-    const pts = quad(anchor, bowed(anchor, tip, 0.12 * side), tip, 10);
-    // 起手只落这两笔贴地的根：0% 时画面里就是"很短的一截树根"
-    add({
-      pts,
-      widths: taperWidths(0.026, 0.0015, pts.length, 0.85),
-      depth: 0,
-      // 起点进度给负值：0% 时就能看到一段完整的短根须，而不是两个起笔平头的黑三角
-      t0: -0.075,
-      dur: 0.06,
-      toneScale: 0.8,
-      dry: 0.9,
-      alpha: 0.72,
-    });
-  }
-
-  // 地面墨晕：地平线上几团被土吃掉的淡墨，不让树根悬空
-  const EARTH: { x: number; rx: number; ry: number; tone: number; alpha: number }[] = [
-    { x: 0, rx: 0.19, ry: 0.02, tone: 0.3, alpha: 0.12 },
-    { x: -0.1, rx: 0.13, ry: 0.015, tone: 0.34, alpha: 0.09 },
-    { x: 0.11, rx: 0.14, ry: 0.013, tone: 0.28, alpha: 0.09 },
-    { x: 0.03, rx: 0.06, ry: 0.024, tone: 0.42, alpha: 0.13 },
-  ];
-  for (const item of EARTH) {
-    earth.push({
-      x: item.x,
-      y: -0.004 + rnd() * 0.01,
-      rx: item.rx,
-      ry: item.ry,
-      tone: item.tone,
-      alpha: item.alpha,
-      t0: GROWTH.trunk.t0 - 0.004,
-      t1: GROWTH.trunk.t0 + 0.06,
-      seed: rnd(),
-    });
-  }
-
-  /** 一枝：给定起点、角度、长度与起收笔宽度，弯势由 bow 定 */
-  const grow = (
-    from: Point,
-    angle: number,
-    len: number,
-    w0: number,
-    w1: number,
-    depth: number,
-    t0: number,
-    dur: number,
-    bow: number,
-    steps: number,
-  ): InkBranch => {
-    const tip = { x: from.x + Math.cos(angle) * len, y: from.y + Math.sin(angle) * len };
-    const pts = quad(from, bowed(from, tip, bow), tip, steps);
-    return add({
-      pts,
-      widths: taperWidths(w0, w1, pts.length, depth <= 1 ? 0.82 : 0.94),
-      depth,
-      t0,
-      dur,
-    });
+  /** 在一条笔的 t 处取样点、半宽与切向角 */
+  const sampleAt = (branch: InkBranch, at: number): { p: Point; w: number; angle: number } => {
+    const n = branch.points.length;
+    const f = Math.min(Math.max(at, 0), 0.98) * (n - 1);
+    const i = Math.min(Math.floor(f), n - 2);
+    const frac = f - i;
+    const a = branch.points[i]!;
+    const b = branch.points[i + 1] ?? a;
+    return {
+      p: { x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac },
+      w: (branch.widths[i] ?? 0.01) + ((branch.widths[i + 1] ?? 0) - (branch.widths[i] ?? 0)) * frac,
+      angle: Math.atan2(b.y - a.y, b.x - a.x),
+    };
   };
 
+  /** 按 y 找主干上的挂点（主干是单调上升的，线性扫即可） */
+  const trunkPointAtY = (y: number): { p: Point; w: number } => {
+    const pts = trunk.points;
+    let bestI = 0;
+    let bestD = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < pts.length; i += 1) {
+      const d = Math.abs(pts[i]!.y - y);
+      if (d < bestD) {
+        bestD = d;
+        bestI = i;
+      }
+    }
+    return { p: pts[bestI]!, w: trunk.widths[bestI] ?? 0.02 };
+  };
+
+  /* -------------------------------------------------------------- 根 ---- */
+  for (const root of ROOTS) {
+    const angle = root.deg * DEG;
+    const from = trunkPointAtY(-0.03).p;
+    const tip = { x: from.x + Math.cos(angle) * root.len, y: from.y + Math.sin(angle) * root.len };
+    const pts = quad(from, bowed(from, tip, 0.04), tip, 10);
+    add({
+      pts,
+      widths: taperWidths(root.w, 0.005, pts.length, 0.95),
+      depth: 0,
+      t0: -0.02,
+      dur: 0.05,
+      // 根比主干淡，靠 shader 的地面浸润再化开一层
+      toneScale: 0.36,
+      alpha: 0.34,
+      dry: 0.3,
+    });
+  }
+
+  /** 每一笔枝干的梢点，叶与花据此落位 */
+  const tips: { p: Point; angle: number; depth: number }[] = [];
+
   /**
-   * 一组墨叶：个字 / 介字笔法——中间一长笔，两侧短笔外撇，
-   * 整组朝向跟着枝势走。淡墨、半透明，落笔就收。
+   * 一簇墨叶：3~5 笔从簇心扇形散开，成一团"个/介"字。
+   * 单笔是能看出笔形的长撇——两端出锋、中段饱满，长约视口 3%~5%；
+   * 笔与笔之间角度拉开 0.4rad 以上，簇与簇之间靠 40% 的挂载率天然留空。
    */
-  const addLeafGroup = (at: Point, dirAngle: number, t0: number, scale: number): void => {
-    const n = 2 + (rnd() > 0.55 ? 1 : 0);
-    // 组心稍微退离枝尖：叶是"撇"在枝头的，不是枝条的延长线
-    const cx = at.x - Math.cos(dirAngle) * 0.01 + (rnd() - 0.5) * 0.008;
-    const cy = at.y - Math.sin(dirAngle) * 0.01 + (rnd() - 0.5) * 0.008;
-    const nx = Math.cos(dirAngle + Math.PI / 2);
-    const ny = Math.sin(dirAngle + Math.PI / 2);
-    for (let i = 0; i < n; i += 1) {
-      const bias = n <= 1 ? 0 : (i / (n - 1)) * 2 - 1;
-      // 个字：中间一笔长、两侧短；张角要小，否则几笔会合成一个箭头
-      const angle = dirAngle + bias * (0.26 + rnd() * 0.14);
-      const len = (0.032 - Math.abs(bias) * 0.007 + rnd() * 0.007) * scale;
-      // 每笔起点沿法向错开：全都从一个点散开必然叠出一个三角
-      const sx = cx + nx * bias * 0.007 + (rnd() - 0.5) * 0.004;
-      const sy = cy + ny * bias * 0.007 + (rnd() - 0.5) * 0.004;
-      const tip = { x: sx + Math.cos(angle) * len, y: sy + Math.sin(angle) * len };
-      const pts = quad({ x: sx, y: sy }, bowed({ x: sx, y: sy }, tip, (rnd() - 0.5) * 0.3), tip, 6);
+  const addLeafCluster = (at: Point, dirAngle: number, t0: number): void => {
+    const count = 3 + (rnd() > 0.5 ? 1 : 0) + (rnd() > 0.82 ? 1 : 0);
+    const base = dirAngle;
+    for (let i = 0; i < count; i += 1) {
+      const tier = rnd() > 0.55 ? 0 : 1;
+      // 扇形展开：从中心往两边摊，相邻笔隔开约 0.45rad，不会叠成一坨
+      const spread = (i - (count - 1) / 2) * (0.62 + rnd() * 0.16) + (rnd() - 0.5) * 0.26;
+      const angle = base + spread;
+      const len = 0.056 + rnd() * 0.03;
+      // 起笔点略偏离簇心，避免所有笔尖在同一个点上结成一个墨疙瘩
+      const jitter = 0.007 + rnd() * 0.012;
+      const from = {
+        x: at.x + Math.cos(angle + Math.PI) * jitter,
+        y: at.y + Math.sin(angle + Math.PI) * jitter,
+      };
+      const tip = { x: from.x + Math.cos(angle) * len, y: from.y + Math.sin(angle) * len };
+      const pts = quad(from, bowed(from, tip, (rnd() - 0.5) * 0.16), tip, 9);
       add({
         pts,
-        widths: taperWidths((0.0118 + rnd() * 0.0016) * scale, 0.0038, pts.length, 1.1),
+        widths: spindleWidths(0.005 + rnd() * 0.0022, pts.length),
         depth: 3,
         t0,
         dur: GROWTH.leaf.dur,
-        toneScale: 0.5 + rnd() * 0.12,
-        dry: 0.35,
-        alpha: 0.62,
+        toneScale: LEAF_TONES[tier] ?? 0.24,
+        dry: 0.16,
+        alpha: LEAF_ALPHAS[tier] ?? 0.3,
         leaf: true,
       });
     }
   };
 
-  const addFlower = (at: Point, t0: number): void => {
-    flowers.push({
-      x: at.x,
-      y: at.y,
-      // 大小不一：写意的花不会一样大，但都不能小到看不出五瓣
-      size: 0.032 + rnd() * 0.016,
-      angle: rnd() * Math.PI * 2,
-      t0,
-      t1: Math.min(t0 + GROWTH.flower.dur, 0.995),
-      seed: rnd(),
-    });
-  };
-
-  /** 梢点候选池：花只开在这些地方里挑出来的一小撮 */
-  const tips: { p: Point; angle: number }[] = [];
+  /* ------------------------------------------------------------ 枝 ---- */
+  const LEAF_CHANCE_TWIG = 0.6;
 
   LIMBS.forEach((limb, index) => {
-    const n = trunk.points.length;
-    const f = limb.t * (n - 1);
-    const idx = Math.min(Math.floor(f), n - 2);
-    const frac = f - idx;
-    const a = trunk.points[idx]!;
-    const b = trunk.points[idx + 1] ?? a;
-    const anchor = { x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac };
-    const anchorW = (trunk.widths[idx] ?? 0.02) + ((trunk.widths[idx + 1] ?? 0) - (trunk.widths[idx] ?? 0)) * frac;
+    const anchor = trunkPointAtY(limb.atY);
+    const angle = (90 - limb.deg) * DEG + (rnd() - 0.5) * 0.05;
+    const t0 = GROWTH.limb.t0 + index * 0.026;
+    // 起笔点必须落在主干半宽之外：主枝是半透明淡墨，只要压在焦墨主干上，
+    // 就会在主干中段盖出一条灰管子（宽度还正好和枝一样）。
+    const inset = -(anchor.w + 0.012);
+    const from = {
+      x: anchor.p.x - Math.cos(angle) * inset,
+      y: anchor.p.y - Math.sin(angle) * inset,
+    };
+    const len = limb.len;
+    const tip = { x: from.x + Math.cos(angle) * len, y: from.y + Math.sin(angle) * len };
+    const pts = quad(from, bowed(from, tip, limb.bow), tip, 24);
+    const main = add({
+      pts,
+      widths: taperWidths(limb.w, 0.0055, pts.length, 0.82),
+      depth: 1,
+      t0,
+      dur: GROWTH.limb.dur,
+    });
+    tips.push({ p: main.points[main.points.length - 1]!, angle, depth: 1 });
 
-    const angle = limb.deg * DEG + (rnd() - 0.5) * 0.1;
-    const t0 = GROWTH.limb.t0 + index * 0.022;
-    const len = limb.len * (0.94 + rnd() * 0.12);
-    // 主枝起笔不会比该处的主干更粗，否则接口处会出现一个鼓包
-    // 起笔伸进主干里：接口被主干吞掉，枝干交界不会留下一个平头接缝
-    // 从主干外缘起笔：压在主干表面上会留下一个色差补丁，看着像竹节
-    const inset = -0.012;
-    const from = { x: anchor.x - Math.cos(angle) * inset, y: anchor.y - Math.sin(angle) * inset };
-    const main = grow(from, angle, len + inset, Math.min(limb.w, anchorW * 0.34), 0.0035, 1, t0, GROWTH.limb.dur, limb.bow, 24);
+    /* ---- 末级枝梢：只在主枝 2/3 处分两根，短、直、锐利收尖 ---- */
+    for (let k = 0; k < 2; k += 1) {
+      const forkAt = 0.66 + (rnd() - 0.5) * 0.06;
+      const node = sampleAt(main, forkAt);
+      // 末级梢朝竖直收拢（角度乘 0.55），再左右分开一点：
+      // 继续按母枝角度外张就成下垂的钩须了
+      // 末级梢朝竖直收拢：母枝上扬角打 0.55 折，再左右分开 17°~23°
+      const twigBase = (90 - limb.deg * 0.55) * DEG;
+      const twigAngle = twigBase + (k === 0 ? 1 : -1) * (14 + rnd() * 5) * DEG;
+      // 末级梢只取母枝的 1/4~1/3：再长就是一根铁丝，画里没有这种枝
+      const twigLen = len * (0.26 + rnd() * 0.07);
+      const twigT = Math.min(main.t0 + (main.t1 - main.t0) * 0.72 + k * 0.02, 0.62);
+      const twigTip = {
+        x: node.p.x + Math.cos(twigAngle) * twigLen,
+        y: node.p.y + Math.sin(twigAngle) * twigLen,
+      };
+      // bow 极小：末级梢要近似直线，弯钩是上一轮最刺眼的毛病
+      const twigPts = quad(node.p, bowed(node.p, twigTip, (rnd() - 0.5) * 0.03), twigTip, 12);
+      const twig = add({
+        pts: twigPts,
+        widths: taperWidths(Math.max(node.w * 0.55, 0.012), 0.0034, twigPts.length, 0.9),
+        depth: 3,
+        t0: twigT,
+        dur: GROWTH.twig.dur,
+      });
+      const twigEnd = twig.points[twig.points.length - 1]!;
+      tips.push({ p: twigEnd, angle: twigAngle, depth: 3 });
 
-    tips.push({ p: main.points[main.points.length - 1] ?? anchor, angle });
-
-    // ---- 次枝：只长两到三根，全部往上挑，不铺满整根主枝 ----
-    const subCount = 2 + (rnd() > 0.45 ? 1 : 0) + (rnd() > 0.78 ? 1 : 0);
-    for (let si = 0; si < subCount; si += 1) {
-      const at = 0.34 + si * 0.2 + (rnd() - 0.5) * 0.08;
-      const nn = main.points.length;
-      const ff = Math.min(at, 0.94) * (nn - 1);
-      const ii = Math.min(Math.floor(ff), nn - 2);
-      const fr = ff - ii;
-      const pa = main.points[ii]!;
-      const pb = main.points[ii + 1] ?? pa;
-      const node = { x: pa.x + (pb.x - pa.x) * fr, y: pa.y + (pb.y - pa.y) * fr };
-      const nodeW = (main.widths[ii] ?? 0.01) + ((main.widths[ii + 1] ?? 0) - (main.widths[ii] ?? 0)) * fr;
-      const nodeAngle = Math.atan2(pb.y - pa.y, pb.x - pa.x);
-
-      const spread = (rnd() > 0.5 ? 1 : -1) * (0.3 + rnd() * 0.42);
-      const subAngle = toUp(nodeAngle + spread, 0.26 + rnd() * 0.2);
-      const subLen = len * (0.58 + rnd() * 0.3);
-      const subT = Math.min(main.t0 + (main.t1 - main.t0) * (0.42 + si * 0.14), 0.62);
-      const sub = grow(node, subAngle, subLen, Math.max(nodeW * 0.92, 0.004), 0.0022, 2, subT, GROWTH.sub.dur, (rnd() - 0.5) * 0.34, 14);
-
-      const subTip = sub.points[sub.points.length - 1] ?? node;
-      tips.push({ p: subTip, angle: subAngle });
-
-      // ---- 细枝：一半次枝才分叉，留白靠这里省出来 ----
-      if (rnd() > 0.28) {
-        const twigAt = 0.44 + rnd() * 0.34;
-        const sn = sub.points.length;
-        const sf = Math.min(twigAt, 0.9) * (sn - 1);
-        const sj = Math.min(Math.floor(sf), sn - 2);
-        const sfr = sf - sj;
-        const sa = sub.points[sj]!;
-        const sb = sub.points[sj + 1] ?? sa;
-        const tnode = { x: sa.x + (sb.x - sa.x) * sfr, y: sa.y + (sb.y - sa.y) * sfr };
-        const tnodeW = (sub.widths[sj] ?? 0.006) + ((sub.widths[sj + 1] ?? 0) - (sub.widths[sj] ?? 0)) * sfr;
-        const twigAngle = toUp(subAngle + (rnd() - 0.5) * 0.5, 0.2 + rnd() * 0.24);
-        const twigLen = subLen * (0.44 + rnd() * 0.24);
-        const twigT = Math.min(subT + (sub.t1 - subT) * GROWTH.twig.relay, 0.72);
-        const twig = grow(tnode, twigAngle, twigLen, Math.max(tnodeW * 0.9, 0.003), 0.0016, 3, twigT, GROWTH.twig.dur, (rnd() - 0.5) * 0.36, 10);
-
-        const twigTip = twig.points[twig.points.length - 1] ?? tnode;
-        tips.push({ p: twigTip, angle: twigAngle });
-
-        // 叶：只有约四成梢上才长叶，疏密严重不均
-        if (rnd() < 0.7) {
-          addLeafGroup(twigTip, twigAngle, Math.max(twig.t1 - 0.02, GROWTH.leaf.t0), 0.9 + rnd() * 0.4);
-        }
+      // 分叉口那一小片叶：写意树常从枝杈处撇叶，枝梢才不至于光秃
+      if (k === 0 && rnd() < 0.6) {
+        addLeafCluster(node.p, twigAngle, GROWTH.leaf.t0 + 0.02 + rnd() * 0.1);
       }
 
-      if (rnd() < 0.55) {
-        addLeafGroup(subTip, subAngle, Math.max(sub.t1 - 0.02, GROWTH.leaf.t0), 0.85 + rnd() * 0.35);
+      if (rnd() < LEAF_CHANCE_TWIG) {
+        // 一梢两簇：梢中一簇、梢头一簇，中间隔开一小段干枝，叶才成团不成串
+        // 叶只挂到 0.8，梢尖留给花：两者同址时，18 朵小花会被叶团整个吃掉
+        const clusters = rnd() < 0.5 ? [0.42, 0.62, 0.8] : [0.52, 0.72];
+        for (const at of clusters) {
+          const leafAt = sampleAt(twig, at + (rnd() - 0.5) * 0.06);
+          addLeafCluster(leafAt.p, twigAngle, GROWTH.leaf.t0 + at * 0.14 + rnd() * 0.06);
+        }
       }
     }
 
-    // 主枝梢也会挂一小撮叶（少量，保持"只在枝头点叶"）
-    if (rnd() < 0.6) {
-      const mainTip = main.points[main.points.length - 1] ?? anchor;
-      addLeafGroup(mainTip, toUp(angle, 0.3), Math.max(main.t1 - 0.02, GROWTH.leaf.t0), 0.95 + rnd() * 0.35);
+    // 主枝 2/3 附近也压一到两簇叶：叶只挂在十来个梢头时，树冠上半是秃的
+    if (rnd() < 0.75) {
+      const spots = rnd() < 0.5 ? [0.72, 0.9] : [0.84];
+      for (const at of spots) {
+        const midAt = sampleAt(main, at);
+        addLeafCluster(midAt.p, angle, GROWTH.leaf.t0 + at * 0.12 + rnd() * 0.1);
+      }
     }
   });
 
-  // ---- 梅花：从梢点里挑 20~30 处，彼此拉开距离，不铺满 ----
+  /* ------------------------------------------------------------ 花 ---- */
+  // 只开在末级枝梢，2~4 朵一簇；总数落在 18~24 朵
   {
-    const target = 20 + Math.floor(rnd() * 9);
-    const picked: Point[] = [];
-    const shuffled = tips.slice();
+    const pool = tips.filter((tip) => tip.depth === 3 && tip.p.y > 0.36).map((tip) => tip.p);
+    const shuffled = pool.slice();
     for (let i = shuffled.length - 1; i > 0; i -= 1) {
       const j = Math.floor(rnd() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!];
     }
+    const clusters: Point[] = [];
     for (const tip of shuffled) {
-      if (picked.length >= target) break;
-      if (tip.p.y < 0.42) continue;
-      const crowded = picked.some((p) => Math.hypot(p.x - tip.p.x, p.y - tip.p.y) < 0.056);
-      if (crowded) continue;
-      picked.push(tip.p);
+      if (clusters.length >= 8) break;
+      if (clusters.some((c) => Math.hypot(c.x - tip.x, c.y - tip.y) < 0.14)) continue;
+      clusters.push(tip);
     }
-    // 候选稀疏时放宽间距再挑一轮，保证花量落在 20~30 朵
-    if (picked.length < target) {
-      for (const tip of shuffled) {
-        if (picked.length >= target) break;
-        if (tip.p.y < 0.4) continue;
-        if (picked.some((p) => Math.hypot(p.x - tip.p.x, p.y - tip.p.y) < 0.032)) continue;
-        picked.push(tip.p);
+    let flowerIndex = 0;
+    const pushFlower = (x: number, y: number): void => {
+      if (flowers.length >= 24) return;
+      flowers.push({
+        x,
+        y,
+        // 直径 0.0136~0.0204 世界单位 = 视口宽 0.8%~1.2%
+        size: 0.016 + rnd() * 0.0065,
+        angle: rnd() * Math.PI * 2,
+        t0: Math.min(GROWTH.flower.t0 + flowerIndex * 0.005 + rnd() * 0.02, 0.95),
+        t1: Math.min(GROWTH.flower.t0 + flowerIndex * 0.005 + GROWTH.flower.dur, 0.995),
+        seed: rnd(),
+      });
+      flowerIndex += 1;
+    };
+    for (const center of clusters) {
+      const perCluster = 2 + Math.floor(rnd() * 3);
+      for (let k = 0; k < perCluster; k += 1) {
+        if (flowers.length >= 24) break;
+        // 簇内散开：小花的簇要挨得近才有"一簇"的样子，但不能糊成一团
+        const spread = 0.012 + rnd() * 0.012;
+        const dir = rnd() * Math.PI * 2;
+        pushFlower(center.x + Math.cos(dir) * spread, center.y + Math.sin(dir) * spread * 0.8 + 0.006);
       }
     }
-    // 还不够就只按高度过滤，保证花量下限
-    if (picked.length < target) {
-      for (const tip of shuffled) {
-        if (picked.length >= target) break;
-        if (tip.p.y < 0.45) continue;
-        picked.push(tip.p);
-      }
+    // 不够下限时补到 18 朵
+    for (const tip of shuffled) {
+      if (flowers.length >= 18) break;
+      const dir = rnd() * Math.PI * 2;
+      const spread = 0.012 + rnd() * 0.014;
+      pushFlower(tip.x + Math.cos(dir) * spread, tip.y + Math.sin(dir) * spread * 0.8);
     }
-    picked.forEach((p, i) => {
-      addFlower({ x: p.x + (rnd() - 0.5) * 0.014, y: p.y + (rnd() - 0.5) * 0.014 }, Math.min(GROWTH.flower.t0 + i * 0.004 + rnd() * 0.03, 0.95));
+  }
+
+  /* --------------------------------------------------- 地面墨晕（根） ---- */
+  for (let i = 0; i < 4; i += 1) {
+    earth.push({
+      x: (i - 1.5) * 0.055 + (rnd() - 0.5) * 0.02,
+      y: -0.006 - rnd() * 0.01,
+      rx: 0.075 + rnd() * 0.045,
+      ry: 0.018 + rnd() * 0.012,
+      tone: 0.2,
+      alpha: 0.24 + rnd() * 0.08,
+      t0: GROWTH.trunk.t0,
+      t1: GROWTH.trunk.t0 + 0.08,
+      seed: rnd(),
     });
   }
 
@@ -475,15 +553,31 @@ export function buildSkeleton(seed: number): InkSkeleton {
       if (p.y > maxY) maxY = p.y;
     }
   }
+  for (const f of flowers) {
+    const r = f.size * 0.5;
+    if (f.x - r < minX) minX = f.x - r;
+    if (f.x + r > maxX) maxX = f.x + r;
+    if (f.y + r > maxY) maxY = f.y + r;
+  }
 
   return { branches, flowers, earth, bounds: { minX, maxX, minY, maxY } };
 }
 
-/** 横向收窄一份骨架（窄屏构图：树干粗细不变，只收树冠展开） */
-export function squeezeX(skeleton: InkSkeleton, k: number): InkSkeleton {
+/**
+ * 横向收窄一份骨架（窄屏构图）
+ *
+ * `k` 收树冠展开，`wScale` 收笔宽。窄屏必须两个一起收：
+ * 树干的半宽是绝对尺寸，视口一窄，同一根干就占掉五分之一屏宽，
+ * 看着像一根柱子；宽度也得按视口宽等比缩，比例才和桌面一致。
+ */
+export function squeezeX(skeleton: InkSkeleton, k: number, wScale = 1): InkSkeleton {
   const sx = (p: Point): Point => ({ x: p.x * k, y: p.y });
   return {
-    branches: skeleton.branches.map((b) => ({ ...b, points: b.points.map(sx) })),
+    branches: skeleton.branches.map((b) => ({
+      ...b,
+      points: b.points.map(sx),
+      widths: wScale === 1 ? b.widths : b.widths.map((w) => w * wScale),
+    })),
     flowers: skeleton.flowers.map((f) => ({ ...f, x: f.x * k, size: f.size * (0.78 + 0.22 * k) })),
     earth: skeleton.earth.map((e) => ({ ...e, x: e.x * k, rx: e.rx * (0.7 + 0.3 * k) })),
     bounds: {

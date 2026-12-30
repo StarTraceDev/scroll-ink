@@ -5,7 +5,7 @@
     "stats": {
       "fps": 60,
       "drawCalls": 5,
-      "triangles": 2636,
+      "triangles": 3274,
       "progress": 0
     }
   },
@@ -15,7 +15,7 @@
     "stats": {
       "fps": 60,
       "drawCalls": 5,
-      "triangles": 2636,
+      "triangles": 3274,
       "progress": 0.299976
     }
   },
@@ -25,8 +25,8 @@
     "stats": {
       "fps": 60,
       "drawCalls": 5,
-      "triangles": 2636,
-      "progress": 0.599976
+      "triangles": 3274,
+      "progress": 0.599993
     }
   },
   {
@@ -35,8 +35,8 @@
     "stats": {
       "fps": 60,
       "drawCalls": 5,
-      "triangles": 2636,
-      "progress": 0.849997
+      "triangles": 3274,
+      "progress": 0.849961
     }
   },
   {
@@ -45,7 +45,7 @@
     "stats": {
       "fps": 60,
       "drawCalls": 5,
-      "triangles": 2636,
+      "triangles": 3274,
       "progress": 0.999975
     }
   },
@@ -55,8 +55,8 @@
     "stats": {
       "fps": 60,
       "drawCalls": 5,
-      "triangles": 2636,
-      "progress": 0.000028
+      "triangles": 3274,
+      "progress": 0.000049
     }
   }
 ]

@@ -9,12 +9,14 @@ interface InkHeroProps {
   seed: number;
 }
 
-function readTheme(): InkTheme {
-  if (typeof document === 'undefined') return 'light';
-  const root = document.documentElement;
-  if (root.dataset.theme === 'dark' || root.classList.contains('dark')) return 'dark';
-  return 'light';
-}
+/**
+ * 首页只画纸与墨，不跟站点深色主题换肤。
+ *
+ * 早先这里读 <html> 的 dark class，系统一开深色，整幅画就被换成夜墨底：
+ * 宣纸变黑、墨迹变白，一幅国画直接反相，肉眼看到的是一棵发光的白树。
+ * 现在恒为 light，配合 globals.css 里 .ink-home 作用域的纸色变量锁定纸面。
+ */
+const PAGE_THEME: InkTheme = 'light';
 
 /**
  * 全屏沉浸式水墨舞台。
@@ -52,7 +54,7 @@ export default function InkHero({ seed }: InkHeroProps) {
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const scene = sceneModule.createInkScene(canvas, {
         seed,
-        theme: readTheme(),
+        theme: PAGE_THEME,
         reducedMotion,
       });
 
@@ -83,12 +85,6 @@ export default function InkHero({ seed }: InkHeroProps) {
         },
       );
 
-      const observer = new MutationObserver(() => scene.setTheme(readTheme()));
-      observer.observe(document.documentElement, {
-        attributes: true,
-        attributeFilter: ['data-theme', 'class'],
-      });
-
       const onResize = (): void => scene.resize();
       window.addEventListener('resize', onResize);
       window.addEventListener('orientationchange', onResize);
@@ -97,7 +93,6 @@ export default function InkHero({ seed }: InkHeroProps) {
       stage.dataset.ready = '1';
 
       teardown = (): void => {
-        observer.disconnect();
         window.removeEventListener('resize', onResize);
         window.removeEventListener('orientationchange', onResize);
         tween.scrollTrigger?.kill();

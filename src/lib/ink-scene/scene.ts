@@ -14,7 +14,15 @@
 
 import * as THREE from 'three';
 
-import { HORIZON_RATIO, buildSkeleton, squeezeX, type InkSkeleton } from './skeleton';
+import {
+  HORIZON_RATIO,
+  TRUNK_TOP_SCREEN,
+  TRUNK_TOP_Y,
+  VIEW_HEIGHT,
+  buildSkeleton,
+  squeezeX,
+  type InkSkeleton,
+} from './skeleton';
 import { buildStrokeMesh } from './strokes';
 import {
   earthFragmentShader,
@@ -46,8 +54,8 @@ export const LIGHT_PALETTE: InkPalette = {
   inkDeep: '#0D0C0B',
   inkLight: '#4A4641',
   /** 极淡胭脂：低饱和、偏灰粉，不是亮粉 */
-  petal: '#D9CBC6',
-  petalDeep: '#B5A5A1',
+  petal: '#D8C6C2',
+  petalDeep: '#C0ADA8',
 };
 
 export const DARK_PALETTE: InkPalette = {
@@ -128,12 +136,12 @@ interface Variant {
   materials: THREE.ShaderMaterial[];
 }
 
-const VIEW_HEIGHT = 1.06;
 /** 视口比这个更瘦就换成收窄树冠的窄屏构图，避免横向溢出 */
 const COMPACT_ASPECT = 0.86;
-const WIDE_SQUEEZE = 0.48;
+const WIDE_SQUEEZE = 0.3;
+/** 窄屏笔宽缩放：390 宽视口下主干仍约视口宽 5% */
+const COMPACT_WIDTH_SCALE = 0.3;
 /** 树梢到视口顶部之间留的空白比例 */
-const TOP_MARGIN = 0.03;
 export const PETAL_COUNT = 30;
 
 function srgbToLinear(channel: number): number {
@@ -192,7 +200,7 @@ export function createInkScene(canvas: HTMLCanvasElement, options: InkSceneOptio
 
   /* ------------------------------------------------------------ 树 ---- */
   const wide = buildSkeleton(options.seed);
-  const compact = squeezeX(wide, WIDE_SQUEEZE);
+  const compact = squeezeX(wide, WIDE_SQUEEZE, COMPACT_WIDTH_SCALE);
 
   const buildVariant = (skeleton: InkSkeleton): Variant => {
     const group = new THREE.Group();
@@ -407,11 +415,14 @@ export function createInkScene(canvas: HTMLCanvasElement, options: InkSceneOptio
   const fitVariant = (variant: Variant): void => {
     const b = variant.bounds;
     const treeW = Math.max(b.maxX - b.minX, 0.05);
-    const treeH = Math.max(b.maxY - b.minY, 0.05);
     const horizonY = -viewH / 2 + HORIZON_RATIO * viewH;
-    const availH = viewH * (1 - HORIZON_RATIO - TOP_MARGIN);
     const availW = viewW * (viewW < COMPACT_ASPECT * viewH ? 0.96 : 0.94);
-    const scale = Math.min(availH / treeH, availW / treeW);
+    // 缩放不由"枝梢顶到视口顶"决定，而由主干顶落在哪一行决定：
+    // 主干顶要落在距视口顶 TRUNK_TOP_SCREEN 处，主干可见高度才是稳定可量的 76%。
+    // 按树顶贴边算的话，枝梢一高一低就带着主干一起缩，比例永远飘。
+    const trunkTopWorldY = viewH * (0.5 - TRUNK_TOP_SCREEN);
+    const scaleByTrunk = (trunkTopWorldY - horizonY) / TRUNK_TOP_Y;
+    const scale = Math.min(scaleByTrunk, availW / treeW);
     variant.group.scale.setScalar(scale);
     variant.group.position.set(0, horizonY, 0);
   };

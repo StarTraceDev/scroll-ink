@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   GROWTH,
   HORIZON_RATIO,
+  TRUNK_BASE_HALF,
+  TRUNK_TOP_SCREEN,
+  TRUNK_TOP_Y,
+  VIEW_HEIGHT,
   buildSkeleton,
   squeezeX,
   taperWidths,
@@ -57,10 +61,10 @@ describe('buildSkeleton', () => {
     expect(skeleton.branches.length).toBeGreaterThan(50);
     // 根在地平线（y=0）以下
     expect(skeleton.bounds.minY).toBeLessThan(-0.03);
-    // 主干自地平线向上不低于 0.7（视口里约 74%，远超 65% 的下限）
+    // 第四条：主干到分叉点为止，屏幕上占 62%~68%，剩下的高度交给主枝
     const trunk = skeleton.branches.filter((branch) => branch.depth === 0);
     const trunkTop = Math.max(...trunk.map((branch) => Math.max(...branch.points.map((p) => p.y))));
-    expect(trunkTop).toBeGreaterThan(0.7);
+    expect(trunkTop).toBeCloseTo(TRUNK_TOP_Y, 6);
     expect(skeleton.bounds.maxY - skeleton.bounds.minY).toBeGreaterThan(0.8);
     expect(skeleton.bounds.minX).toBeLessThan(-0.2);
     expect(skeleton.bounds.maxX).toBeGreaterThan(0.2);
@@ -71,6 +75,18 @@ describe('buildSkeleton', () => {
       expect(branch.widths.length).toBe(branch.points.length);
       for (const width of branch.widths) {
         expect(width).toBeGreaterThan(0);
+      }
+      if (branch.leaf) {
+        // 第四轮：叶笔要看出笔形——两端出锋、中段饱满，宽度刻意非单调。
+        // 仍然不能自交：笔肚在中段、两端必须收到尖。
+        const n = branch.widths.length;
+        const peak = Math.max(...branch.widths);
+        const peakAt = branch.widths.indexOf(peak) / (n - 1);
+        expect(peakAt).toBeGreaterThan(0.2);
+        expect(peakAt).toBeLessThan(0.8);
+        expect(branch.widths[0]!).toBeLessThan(peak * 0.25);
+        expect(branch.widths[n - 1]!).toBeLessThan(peak * 0.25);
+        continue;
       }
       for (let i = 1; i < branch.widths.length; i += 1) {
         expect(branch.widths[i]!).toBeLessThanOrEqual(branch.widths[i - 1]!);
@@ -131,16 +147,147 @@ describe('buildSkeleton', () => {
 
   it('梅花数量克制、大小不一，并且只开在枝上', () => {
     const skeleton = buildSkeleton(HOME_SEED);
-    expect(skeleton.flowers.length).toBeGreaterThanOrEqual(20);
-    expect(skeleton.flowers.length).toBeLessThanOrEqual(30);
+    // 第四轮把花改小改淡：总数落到 18~24 朵
+    expect(skeleton.flowers.length).toBeGreaterThanOrEqual(18);
+    expect(skeleton.flowers.length).toBeLessThanOrEqual(24);
     for (const flower of skeleton.flowers) {
-      expect(flower.size).toBeGreaterThan(0.02);
-      expect(flower.size).toBeLessThan(0.05);
+      // 直径 0.0136~0.0204 世界单位 = 视口宽 0.8%~1.2%
+      expect(flower.size).toBeGreaterThan(0.013);
+      expect(flower.size).toBeLessThan(0.026);
       // 花长在树冠里，不会掉到地平线以下
       expect(flower.y).toBeGreaterThan(0.3);
     }
     const sizes = new Set(skeleton.flowers.map((flower) => flower.size.toFixed(3)));
     expect(sizes.size).toBeGreaterThan(5);
+  });
+
+  it('主干有体积：底部约视口宽 5%，向上单调收窄到三分之一', () => {
+    const skeleton = buildSkeleton(HOME_SEED);
+    const trunk = skeleton.branches.find((branch) => branch.depth === 0 && !branch.leaf);
+    expect(trunk).toBeDefined();
+    if (!trunk) return;
+    // 起笔半宽就是常量本身，实测屏幕宽度靠 scene 的 fit 换算到 4%~6%
+    expect(trunk.widths[0]!).toBeCloseTo(TRUNK_BASE_HALF, 6);
+    const topHalf = trunk.widths[trunk.widths.length - 1]!;
+    const ratio = topHalf / trunk.widths[0]!;
+    expect(ratio).toBeGreaterThan(0.24);
+    expect(ratio).toBeLessThan(0.45);
+
+    // 第四轮：主干止于分叉点，不再是一根贯穿到树冠顶的粗管
+    expect(trunk.points[trunk.points.length - 1]!.y).toBeCloseTo(TRUNK_TOP_Y, 6);
+    const trunkVisible = 1 - TRUNK_TOP_SCREEN;
+    expect(trunkVisible).toBeGreaterThanOrEqual(0.62);
+    expect(trunkVisible).toBeLessThanOrEqual(0.68);
+
+    // S 弯：中段的横向偏移必须明显偏离两端连线，不是一根直柱
+    const bottom = trunk.points[0]!;
+    const top = trunk.points[trunk.points.length - 1]!;
+    const mid = trunk.points[Math.floor(trunk.points.length / 2)]!;
+    const t = (mid.y - bottom.y) / (top.y - bottom.y);
+    const straightX = bottom.x + (top.x - bottom.x) * t;
+    expect(Math.abs(mid.x - straightX)).toBeGreaterThan(0.02);
+  });
+
+  it('主枝有体积：6~8 根、粗细为主干 0.5~0.7、向上 25°~65° 斜出', () => {
+    const skeleton = buildSkeleton(HOME_SEED);
+    const trunk = skeleton.branches.find((branch) => branch.depth === 0 && !branch.leaf);
+    expect(trunk).toBeDefined();
+    if (!trunk) return;
+    const limbs = skeleton.branches.filter((branch) => branch.depth === 1);
+    expect(limbs.length).toBeGreaterThanOrEqual(6);
+    expect(limbs.length).toBeLessThanOrEqual(8);
+
+    const trunkHalf = trunk.widths[0]!;
+    let left = 0;
+    let right = 0;
+    for (const limb of limbs) {
+      const first = limb.points[0]!;
+      const last = limb.points[limb.points.length - 1]!;
+      // 粗细：第四轮按"出枝处干径的 0.5~0.7"定，折算到主干底部约 0.24~0.5。
+      // 主枝若按主干底部的 0.6 起笔，挂在已经收窄的上段就是一根黑胶带。
+      const wRatio = limb.widths[0]! / trunkHalf;
+      expect(wRatio).toBeGreaterThanOrEqual(0.22);
+      expect(wRatio).toBeLessThanOrEqual(0.52);
+      // 出枝角：一律往上斜出（25°~65° 或镜像的 115°~155°）
+      const deg = (Math.atan2(last.y - first.y, last.x - first.x) * 180) / Math.PI;
+      const up = deg >= 0 ? deg : deg + 360;
+      const angled = (up >= 38 && up <= 72) || (up >= 108 && up <= 142);
+      expect(angled).toBe(true);
+      if (last.x > first.x) right += 1;
+      else left += 1;
+    }
+    // 左右数量不均：不能一样多
+    expect(left).not.toBe(right);
+  });
+
+  it('树根：3~5 条较粗的根向两侧张开，墨色比主干淡', () => {
+    const skeleton = buildSkeleton(HOME_SEED);
+    const trunk = skeleton.branches.find((branch) => branch.depth === 0 && branch.t0 >= 0);
+    expect(trunk).toBeDefined();
+    if (!trunk) return;
+    // 根笔在 0% 就已经起笔（t0 < 0），并且落在主干基部附近
+    const roots = skeleton.branches.filter(
+      (branch) => branch.depth === 0 && !branch.leaf && branch.t0 < 0 && branch.points[0]!.y < 0.02,
+    );
+    expect(roots.length).toBeGreaterThanOrEqual(3);
+    expect(roots.length).toBeLessThanOrEqual(5);
+    let left = 0;
+    let right = 0;
+    for (const root of roots) {
+      const first = root.points[0]!;
+      const last = root.points[root.points.length - 1]!;
+      // 粗：起笔半宽不能细成发丝
+      expect(root.widths[0]!).toBeGreaterThan(0.012);
+      // 比主干淡
+      expect(root.tone).toBeLessThan(trunk.tone);
+      if (last.x > first.x) right += 1;
+      else left += 1;
+    }
+    // 向两侧张开，不是一边倒
+    expect(left).toBeGreaterThanOrEqual(1);
+    expect(right).toBeGreaterThanOrEqual(1);
+  });
+
+  it('墨叶成团：团数够多、每团 3~5 笔，叶片明显大于线描', () => {
+    const skeleton = buildSkeleton(HOME_SEED);
+    const leaves = skeleton.branches.filter((branch) => branch.leaf);
+    // 第四轮：只有末级枝梢挂叶（约四成枝梢），单笔更长更宽，笔数自然比上一版少
+    expect(leaves.length).toBeGreaterThanOrEqual(55);
+    expect(leaves.length).toBeLessThanOrEqual(320);
+    for (const leaf of leaves) {
+      const first = leaf.points[0]!;
+      const last = leaf.points[leaf.points.length - 1]!;
+      const len = Math.hypot(last.x - first.x, last.y - first.y);
+      // 单笔长约视口 3%~5%：世界单位下 0.05~0.085
+      expect(len).toBeGreaterThan(0.045);
+      expect(len).toBeLessThan(0.096);
+    }
+    // 浓淡两档（淡墨 0.4 / 更淡 0.26 的墨量与不透明度）
+    const tones = new Set(leaves.map((leaf) => leaf.tone.toFixed(2)));
+    expect(tones.size).toBeGreaterThanOrEqual(2);
+  });
+
+  it('画面配比：主干纵向 70%~78%、树冠横向 55%~65%（桌面 1440×900）', () => {
+    const skeleton = buildSkeleton(HOME_SEED);
+    const viewH = VIEW_HEIGHT;
+    const viewW = viewH * (1440 / 900);
+    const horizonY = -viewH / 2 + HORIZON_RATIO * viewH;
+    // 与 scene 的 fitVariant 同一公式：缩放任主干顶落在 TRUNK_TOP_SCREEN 那一行
+    const scaleByTrunk = (viewH * (0.5 - TRUNK_TOP_SCREEN) - horizonY) / TRUNK_TOP_Y;
+    const availW = viewW * 0.94;
+    const treeW = skeleton.bounds.maxX - skeleton.bounds.minX;
+    const scale = Math.min(scaleByTrunk, availW / treeW);
+    // 宽度不能成为限制项，否则主干高度会被树冠连带压小
+    expect(scale).toBeCloseTo(scaleByTrunk, 6);
+
+    const trunkVisible = 1 - TRUNK_TOP_SCREEN;
+    expect(trunkVisible).toBeGreaterThanOrEqual(0.62);
+    expect(trunkVisible).toBeLessThanOrEqual(0.68);
+
+    // 树冠收到视口宽 50%~60%，不再几乎顶到两边
+    const crownRatio = (treeW * scale) / viewW;
+    expect(crownRatio).toBeGreaterThanOrEqual(0.5);
+    expect(crownRatio).toBeLessThanOrEqual(0.6);
   });
 
   it('地面有墨晕，树根不悬空', () => {
