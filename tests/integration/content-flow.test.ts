@@ -203,6 +203,24 @@ describe('slug 与重定向', () => {
     });
     expect(redirect?.toPath).toBe(`/posts/${newSlug}`);
     expect(redirect?.status).toBe(301);
+
+    // 断言 slug 真的落库，而不是只写了重定向表（漏写 update 的 data.slug 时这里会失败）
+    const row = await prisma.post.findUnique({ where: { id: created.id }, select: { slug: true } });
+    expect(row?.slug).toBe(newSlug);
+  });
+
+  it('草稿手动改 slug 直接生效，且不产生重定向', async () => {
+    const created = await createPost(baseInput(`${PREFIX} 草稿改 slug`, '正文'), SESSION);
+    const manual = `${PREFIX}-draft-manual`;
+
+    const updated = await updatePost(created.id, { slug: manual }, SESSION);
+    expect(updated.slug).toBe(manual);
+
+    const row = await prisma.post.findUnique({ where: { id: created.id }, select: { slug: true } });
+    expect(row?.slug).toBe(manual);
+
+    const redirect = await prisma.redirect.findUnique({ where: { fromPath: `/posts/${created.slug}` } });
+    expect(redirect).toBeNull();
   });
 
   it('中文标题生成可读 slug，重复时自动加后缀', async () => {

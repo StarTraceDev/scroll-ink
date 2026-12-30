@@ -89,6 +89,19 @@ export const publicPostListQuerySchema = paginationSchema(PAGE_SIZE_PUBLIC_MAX).
   sort: z.enum(PUBLIC_POST_SORTS).default('-publishedAt'),
 });
 
+/**
+ * 封面地址。
+ *
+ * 两种形态都合法：http(s) 绝对地址（CDN / 外链）与站内相对路径 /uploads/...（本地存储）。
+ * 后者必须放过 —— 开发环境和单机部署时图片就落在 public/uploads 下，URL 天然是相对路径；
+ * 如果只认 url()，封面永远存不进去，且报错文案会误导成「URL 不合法」。
+ */
+const coverUrlSchema = z.union([
+  z.literal(''),
+  z.string().url('封面地址必须是合法 URL').max(500),
+  z.string().regex(/^\/uploads\/[A-Za-z0-9._/-]+$/, '封面地址格式不正确').max(500),
+]);
+
 /** 新建文章 */
 export const postCreateSchema = z
   .object({
@@ -96,7 +109,7 @@ export const postCreateSchema = z
     slug: manualSlug.optional(),
     summary: z.string().trim().max(300, '摘要不能超过 300 个字符').optional(),
     content: z.string().min(1, '正文不能为空').max(CONTENT_MAX_LENGTH, '正文超出长度上限'),
-    coverUrl: z.union([z.literal(''), z.string().url('封面地址必须是合法 URL').max(500)]).optional(),
+    coverUrl: coverUrlSchema.optional(),
     categoryId: nullableUuid.optional(),
     tagIds: z.array(z.string().uuid('标签 ID 不合法')).max(10, '一篇文章最多 10 个标签').optional(),
     status: writablePostStatusSchema.default('draft'),
@@ -117,7 +130,7 @@ export const postUpdateSchema = z
     slug: manualSlug.optional(),
     summary: z.string().trim().max(300, '摘要不能超过 300 个字符').optional(),
     content: z.string().min(1, '正文不能为空').max(CONTENT_MAX_LENGTH, '正文超出长度上限').optional(),
-    coverUrl: z.union([z.literal(''), z.string().url('封面地址必须是合法 URL').max(500)]).optional(),
+    coverUrl: coverUrlSchema.optional(),
     categoryId: nullableUuid.optional(),
     tagIds: z.array(z.string().uuid('标签 ID 不合法')).max(10, '一篇文章最多 10 个标签').optional(),
     isPinned: z.boolean().optional(),

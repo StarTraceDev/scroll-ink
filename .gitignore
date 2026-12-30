@@ -44,3 +44,6 @@ Thumbs.db
 # 证书与密钥
 *.pem
 .vercel
+
+# 运行期上传的图片（本地存储实现写入 public/uploads，不入库）
+public/uploads/

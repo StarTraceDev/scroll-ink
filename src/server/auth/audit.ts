@@ -51,6 +51,9 @@ export const CONTENT_AUDIT_ACTIONS = {
   tagCreate: 'tag.create',
   tagUpdate: 'tag.update',
   tagDelete: 'tag.delete',
+  /** 媒体：上传（含去重命中时也记一条，便于统计「谁在传什么」的规模）与删除 */
+  mediaUpload: 'media.upload',
+  mediaDelete: 'media.delete',
 } as const;
 
 export type AuditAction =

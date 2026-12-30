@@ -16,6 +16,7 @@ import { assertSlugAvailable, ensureUniqueSlug } from '@/server/content/slug';
 import { assertTransition, resolveStatusTimes } from '@/server/content/state';
 import { buildAdminPostWhere, buildPublicPostWhere, isPubliclyVisible } from '@/server/content/visibility';
 import { Errors } from '@/server/http/errors';
+import { syncPostMedia } from '@/server/media/service';
 import type { PaginationMeta } from '@/server/http/response';
 
 /**
@@ -265,6 +266,17 @@ export async function getAdminPost(id: string, session: Session) {
   return flattenTags(post);
 }
 
+/**
+ * 编辑器用：按标题预生成一个可用的 slug。
+ *
+ * 编辑器需要「边打标题边看到 slug」，但 slug 的唯一性只能由服务端判定（要查库）。
+ * 放这里而不是让前端本地拼一遍，是为了保证「预览看到的」与「保存时得到的」是同一套规则：
+ * 中文按字、英文按词、重复自动加 -2/-3，前端自己实现一遍必然漂移。
+ */
+export async function previewSlug(title: string, excludeId?: string): Promise<string> {
+  return ensureUniqueSlug(title, (candidate, exclude) => slugExists(prisma, candidate, exclude), excludeId);
+}
+
 /** 新建文章：渲染（事务外）→ 事务（slug、分类、标签、正文）→ 审计 */
 export async function createPost(input: PostCreateInput, session: Session) {
   const rendered = await renderMarkdown(input.content);
@@ -307,7 +319,7 @@ export async function createPost(input: PostCreateInput, session: Session) {
       ...(tagIds.length > 0 ? { tags: { create: tagIds.map((tagId) => ({ tag: { connect: { id: tagId } } })) } } : {}),
     };
 
-    return tx.post.create({
+    const created = await tx.post.create({
       data,
       select: {
         id: true,
@@ -319,6 +331,10 @@ export async function createPost(input: PostCreateInput, session: Session) {
         readingTime: true,
       },
     });
+
+    // 正文图片与封面统一登记到 post_media：删除媒体时靠它判断「这张图还有人在用」
+    await syncPostMedia(tx, created.id, input.content, input.coverUrl ?? null);
+    return created;
   });
 
   await writeAudit({
@@ -346,6 +362,7 @@ export async function updatePost(id: string, input: PostUpdateInput, session: Se
       status: true,
       authorId: true,
       categoryId: true,
+      coverUrl: true,
     },
   });
   if (!current) throw Errors.notFound('文章');
@@ -395,10 +412,12 @@ export async function updatePost(id: string, input: PostUpdateInput, session: Se
       });
     }
 
-    return tx.post.update({
+    const updated = await tx.post.update({
       where: { id },
       data: {
         categoryId,
+        // slug 必须显式写入：漏掉它会让「手动改 slug」静默失效（返回 200，库里仍是旧值）
+        slug,
         title: input.title === undefined ? current.title : input.title,
         summary: input.summary === undefined ? undefined : input.summary || null,
         content: input.content === undefined ? undefined : input.content,
@@ -411,6 +430,18 @@ export async function updatePost(id: string, input: PostUpdateInput, session: Se
       },
       select: { id: true, slug: true, title: true, status: true, updatedAt: true, wordCount: true },
     });
+
+    /**
+     * 只有正文或封面真的变了才重建引用关系：
+     * 无改动保存不该产生任何写操作（与「无改动不写修订」同一条原则）。
+     */
+    const nextContent = input.content === undefined ? current.content : input.content;
+    const nextCover = input.coverUrl === undefined ? current.coverUrl : input.coverUrl || null;
+    if (contentChanged || input.coverUrl !== undefined) {
+      await syncPostMedia(tx, id, nextContent, nextCover);
+    }
+
+    return updated;
   });
 
   await writeAudit({

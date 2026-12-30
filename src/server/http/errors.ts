@@ -17,6 +17,10 @@ export const ERROR_CODES = [
   'TOKEN_REUSED',
   'ACCOUNT_DISABLED',
   'INVALID_TRANSITION',
+  'UNSUPPORTED_MEDIA_TYPE',
+  'PAYLOAD_TOO_LARGE',
+  'IMAGE_TOO_LARGE',
+  'STORAGE_FAILED',
   'INTERNAL_ERROR',
 ] as const;
 
@@ -36,6 +40,14 @@ export const ERROR_STATUS: Record<ErrorCode, number> = {
   ACCOUNT_DISABLED: 403,
   // 状态机非法流转：请求本身合法，只是「当前状态不允许这么做」，按冲突处理
   INVALID_TRANSITION: 409,
+  // 415：文件内容不是允许的图片类型（魔数判定，不看扩展名）
+  UNSUPPORTED_MEDIA_TYPE: 415,
+  // 413：请求体或文件超出体积上限
+  PAYLOAD_TOO_LARGE: 413,
+  // 422：格式合法但尺寸过大（像素超限），属于「参数不可接受」而非「格式不对」
+  IMAGE_TOO_LARGE: 422,
+  // 500：磁盘/对象存储写入失败，属于服务端问题，不把路径泄露给前端
+  STORAGE_FAILED: 500,
   INTERNAL_ERROR: 500,
 };
 
@@ -51,6 +63,10 @@ export const ERROR_DEFAULT_MESSAGE: Record<ErrorCode, string> = {
   TOKEN_REUSED: '登录状态异常，请重新登录',
   ACCOUNT_DISABLED: '账号已停用',
   INVALID_TRANSITION: '当前状态不允许该操作',
+  UNSUPPORTED_MEDIA_TYPE: '不支持的文件类型',
+  PAYLOAD_TOO_LARGE: '文件过大',
+  IMAGE_TOO_LARGE: '图片尺寸超出限制',
+  STORAGE_FAILED: '文件保存失败，请稍后重试',
   INTERNAL_ERROR: '服务器开小差了',
 };
 
@@ -95,6 +111,13 @@ export const Errors = {
   accountDisabled: (message?: string) => new ApiError('ACCOUNT_DISABLED', { message }),
   invalidTransition: (message?: string, details?: unknown) =>
     new ApiError('INVALID_TRANSITION', { message, details }),
+  unsupportedMedia: (message?: string, details?: unknown) =>
+    new ApiError('UNSUPPORTED_MEDIA_TYPE', { message, details }),
+  payloadTooLarge: (message?: string, details?: unknown) =>
+    new ApiError('PAYLOAD_TOO_LARGE', { message, details }),
+  imageTooLarge: (message?: string, details?: unknown) =>
+    new ApiError('IMAGE_TOO_LARGE', { message, details }),
+  storageFailed: (message?: string) => new ApiError('STORAGE_FAILED', { message }),
   internal: (message?: string) => new ApiError('INTERNAL_ERROR', { message }),
 };
 
