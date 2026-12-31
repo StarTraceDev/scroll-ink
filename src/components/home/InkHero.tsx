@@ -24,17 +24,19 @@ const PAGE_THEME: InkTheme = 'light';
  * 滚动由 GSAP ScrollTrigger 驱动：滚动进度 → uProgress 单一 uniform，
  * 向下长、向上回放，树不会"自己动"。three 与 gsap 都是动态 import，
  * 首屏先出宣纸底（CSS 画），墨迹随后淡入。
+ *
+ * 与站点外壳的关系：舞台满屏、页头浮在画面上（canvas 是 pointer-events:none，
+ * 不会拦住导航点击）；舞台里的 canvas 用 sticky 钉在滚动行程上，
+ * 行程走完就随段落一起离开视口，首页画面之后的内容自然接上来。
  */
 export default function InkHero({ seed }: InkHeroProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const spacerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    const spacer = spacerRef.current;
     const stage = stageRef.current;
-    if (!canvas || !spacer || !stage) return;
+    if (!canvas || !stage) return;
 
     let disposed = false;
     let teardown: (() => void) | null = null;
@@ -65,7 +67,9 @@ export default function InkHero({ seed }: InkHeroProps) {
         duration: 1,
         onUpdate: () => scene.setProgress(state.progress),
         scrollTrigger: {
-          trigger: spacer,
+          // 以整个舞台为行程：舞台顶部对齐视口顶部即 0%，舞台底部对齐视口底部即 100%，
+          // 与画布的粘性行程（舞台底 - 一屏）终点重合，树长满的瞬间画面正好开始离场
+          trigger: stage,
           start: 'top top',
           end: 'bottom bottom',
           scrub: 0.7,
@@ -110,8 +114,10 @@ export default function InkHero({ seed }: InkHeroProps) {
 
   return (
     <div ref={stageRef} className="ink-stage">
-      <div ref={spacerRef} className="ink-stage__scroll" aria-hidden="true" />
+      {/* 画面在前、行程在后：画布占掉首屏一屏并用 sticky 钉住，
+          后面的行程只补剩余距离，所以「舞台总高 = 480vh」，画面不会溢出舞台 */}
       <canvas ref={canvasRef} className="ink-stage__canvas" aria-hidden="true" />
+      <div className="ink-stage__scroll" aria-hidden="true" />
       <p className="sr-only">
         首页是一棵随滚动生长的水墨树。
         <Link href="/posts">读文章</Link>

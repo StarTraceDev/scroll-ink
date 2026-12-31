@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { siteConfig } from '@/config/site.config';
+import { AccountNav } from './AccountNav';
 import { SiteNav } from './SiteNav';
 
 /**
@@ -127,6 +128,11 @@ export function MobileMenu() {
           <nav aria-label="移动端主导航" className="flex-1 overflow-y-auto p-3">
             <SiteNav variant="stacked" onNavigate={() => setOpen(false)} />
           </nav>
+
+          {/* 身份入口：窄屏页头放不下，收进抽屉第一屏，保证「登录 / 写文章」两步可达 */}
+          <div className="border-t border-hairline p-3">
+            <AccountNav variant="stacked" />
+          </div>
 
           <p className="border-t border-hairline px-[var(--gutter)] py-4 text-caption text-ink-muted">
             {siteConfig.nameEn} · {siteConfig.description}
